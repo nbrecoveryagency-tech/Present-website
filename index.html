@@ -250,7 +250,6 @@ function deleteAgent(i){
   if(!confirm('Pakka Delete karna hai ' + agents[i].name + ' ko?')) return;
   agents.splice(i,1); saveAll(); renderAll();
 }
-// AGENT KI COLLECTION SAHI SE NIKALNE WALA - Exe Name alag ho tab bhi
 function normName(s){ return String(s||'').toLowerCase().trim().replace(/\s+/g,' '); }
 function agentCollection(agentName){
   let n = normName(agentName);
@@ -272,32 +271,35 @@ function deleteCase(id){if(currentRole!=='owner')return;if(!confirm('Delete this
 function clearAllCases(){if(currentRole!=='owner')return;if(!confirm('PAKKA? Saare '+cases.length+' Cases delete ho jayenge. Ye wapas nahi aayega.'))return;if(!confirm('Last Confirm - Clear All kar du?'))return;cases=[];selectedCases.clear();saveAll();renderAll();alert('Saare Old Cases Delete Ho Gaye ✅ Ab nayi Excel daal do.');}
 function toggleSelectCase(id, checked){ if(checked) selectedCases.add(String(id)); else selectedCases.delete(String(id)); }
 function deleteSelectedCases(){if(currentRole!=='owner')return;if(selectedCases.size===0){alert('Pehle kisi Case pe tick lagao');return;}if(!confirm(selectedCases.size+' Cases delete kar du?'))return;cases=cases.filter(c=>!selectedCases.has(String(c.id)));selectedCases.clear();saveAll();renderAll();alert('Selected Cases Delete Ho Gaye ✅');}
-// CUSTOMER FULL DETAILS VIEW - OD SAHIT
 function viewCustomer(id){
-  let c=cases.find(x=>String(x.id)===String(id)); if(!c) return;
-  let od = c.od!==undefined ? c.od : c.amt;
-  let pos = c.pos!==undefined ? c.pos : c.amt;
-  let balOD = Math.max(0, od - (c.paid||0));
-  let caseCollects = collects.filter(x=>String(x.caseId)===String(c.id));
-  let caseVisits = visits.filter(x=>String(x.caseId)===String(c.id));
-  let collHtml = caseCollects.length ? caseCollects.map(x=>`₹${x.amt.toLocaleString('en-IN')} - ${x.date} - ${x.mode} - ${x.remark||''}`).join('<br>') : 'Koi Collection nahi hui';
-  let visitHtml = caseVisits.length ? caseVisits.map(x=>`${x.date} ${x.time} - ${x.result} - ${x.remark||''}`).join('<br>') : 'Koi Visit nahi hui';
-  document.getElementById('viewContent').innerHTML = `
-    <p><b>Customer Name:</b> ${c.name}</p>
-    <p><b>LAN Number:</b> ${c.loan||'-'}</p>
-    <p><b>Mobile:</b> ${c.phone||'-'}</p>
-    <p><b>Address:</b> ${c.addr||'-'}</p>
-    <p><b>Agent / Exe Name:</b> ${c.agent||'-'}</p>
-    <p><b>Status:</b> ${c.status}</p>
-    <p><b>OD Amount:</b> ₹${Number(od).toLocaleString('en-IN')}</p>
-    <p><b>POS Amount:</b> ₹${Number(pos).toLocaleString('en-IN')}</p>
-    <p><b>EMI Amount:</b> ₹${Number(c.emi||0).toLocaleString('en-IN')}</p>
-    <p><b>Total Due (POS):</b> ₹${Number(c.amt).toLocaleString('en-IN')}</p>
-    <p><b>Paid:</b> ₹${Number(c.paid||0).toLocaleString('en-IN')}</p>
-    <p><b>OD Balance Baki:</b> ₹${balOD.toLocaleString('en-IN')}</p>
-    <p><b>Collection History:</b><br>${collHtml}</p>
-    <p><b>Visit History:</b><br>${visitHtml}</p>
-  `;
+  let c = null;
+  for(let i=0;i<cases.length;i++){ if(String(cases[i].id)===String(id)){ c=cases[i]; break; } }
+  if(!c){ alert('Customer nahi mila, page refresh karo'); return; }
+  let od = (c.od || c.od===0) ? c.od : c.amt;
+  let pos = (c.pos || c.pos===0) ? c.pos : c.amt;
+  let emi = c.emi || 0;
+  let paid = c.paid || 0;
+  let balOD = od - paid; if(balOD<0) balOD=0;
+  let collList = [];
+  for(let i=0;i<collects.length;i++){ if(String(collects[i].caseId)===String(c.id)){ collList.push('₹'+collects[i].amt.toLocaleString('en-IN')+' - '+collects[i].date+' - '+collects[i].mode); } }
+  let visitList = [];
+  for(let i=0;i<visits.length;i++){ if(String(visits[i].caseId)===String(c.id)){ visitList.push(visits[i].date+' - '+visits[i].result+' - '+(visits[i].remark||'')); } }
+  let html = '';
+  html += '<p><b>Customer Name:</b> ' + c.name + '</p>';
+  html += '<p><b>LAN Number:</b> ' + (c.loan||'-') + '</p>';
+  html += '<p><b>Mobile:</b> ' + (c.phone||'-') + '</p>';
+  html += '<p><b>Address:</b> ' + (c.addr||'-') + '</p>';
+  html += '<p><b>Agent / Exe Name:</b> ' + (c.agent||'-') + '</p>';
+  html += '<p><b>Status:</b> ' + c.status + '</p>';
+  html += '<p><b>OD Amount:</b> ₹' + Number(od).toLocaleString('en-IN') + '</p>';
+  html += '<p><b>POS Amount:</b> ₹' + Number(pos).toLocaleString('en-IN') + '</p>';
+  html += '<p><b>EMI Amount:</b> ₹' + Number(emi).toLocaleString('en-IN') + '</p>';
+  html += '<p><b>Total Due (POS):</b> ₹' + Number(c.amt).toLocaleString('en-IN') + '</p>';
+  html += '<p><b>Paid:</b> ₹' + Number(paid).toLocaleString('en-IN') + '</p>';
+  html += '<p><b>OD Balance Baki:</b> ₹' + Number(balOD).toLocaleString('en-IN') + '</p>';
+  html += '<p><b>Collection History:</b><br>' + (collList.length ? collList.join('<br>') : 'Koi Collection nahi hui') + '</p>';
+  html += '<p><b>Visit History:</b><br>' + (visitList.length ? visitList.join('<br>') : 'Koi Visit nahi hui') + '</p>';
+  document.getElementById('viewContent').innerHTML = html;
   document.getElementById('viewModal').classList.remove('hidden');
 }
 function closeView(){ document.getElementById('viewModal').classList.add('hidden'); }
