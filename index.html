@@ -36,6 +36,9 @@ button{padding:12px 14px;border:none;border-radius:10px;font-weight:bold;cursor:
 .role{display:flex;gap:8px;margin-bottom:12px}.role button{flex:1}.role button.active{background:#4f46e5}
 .link{background:none;color:#60a5fa;text-decoration:underline;padding:4px;font-size:12px}
 .notice{background:#fef9c3;color:#854d0e;padding:10px;border-radius:10px;font-size:12px;margin-bottom:10px}
+.modal{position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center;z-index:999;padding:12px}
+.modalBox{background:#1e293b;padding:20px;border-radius:16px;width:100%;max-width:430px;max-height:85vh;overflow-y:auto}
+.modalBox h3{margin-bottom:12px}.modalBox p{font-size:14px;margin:8px 0;border-bottom:1px solid #334155;padding-bottom:8px}.modalBox p b{color:#fbbf24}
 </style>
 </head>
 <body>
@@ -94,7 +97,7 @@ button{padding:12px 14px;border:none;border-radius:10px;font-weight:bold;cursor:
 <div class="cards">
 <div class="card green"><b id="todayColl">₹0</b><span>Today Collection</span></div>
 <div class="card yellow"><b id="monthColl">₹0</b><span>This Month Collection</span></div>
-<div class="card"><b id="totalDue">₹0</b><span>Total Pending Due</span></div>
+<div class="card"><b id="totalDue">₹0</b><span>Total Pending Due (OD Only)</span></div>
 <div class="card red"><b id="totalAgents">0</b><span>Total Agents</span></div>
 </div>
 <div id="ownerAlerts" class="box ownerOnly"><h3>🔔 Owner Alerts - Forgot Password Requests</h3><div id="forgotList"></div><p style="font-size:12px;color:#94a3b8">Agent Forgot karega to yahan request aayegi. Owner hi Reset Code banayega.</p></div>
@@ -127,14 +130,19 @@ button{padding:12px 14px;border:none;border-radius:10px;font-weight:bold;cursor:
 <div id="cases" class="hidden">
 <div class="box"><h3>📁 Cases - Sabko Dikhega, Change Sirf Owner Karega</h3>
 <div class="ownerOnly" style="background:#0f172a;padding:12px;border-radius:12px;margin-bottom:10px">
-<b>📊 Excel se Auto-Fill</b><br><small style="color:#94a3b8">Teri Excel wali heading auto pakdi jayegi: lan number, Name, od, pos, emi amount, add, exe name</small><br>
+<b>📊 Excel se Auto-Fill</b><br><small style="color:#94a3b8">Auto: lan number, Name, od, pos, emi amount, add, exe name</small><br>
 <input type="file" id="excelFile" accept=".xlsx,.xls,.csv" onchange="handleExcel(event)" style="margin-top:8px">
+<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+<button class="btn-red" onclick="clearAllCases()">🗑 Clear All Old Cases</button>
+<button class="btn-yellow" onclick="deleteSelectedCases()">🗑 Selected Delete Karo</button>
+</div>
+<p style="font-size:11px;color:#94a3b8;margin-top:6px">Clear All = Sara purana data ek saath delete. Selected = Neeche tick karke jo chaho wo delete.</p>
 </div>
 <div class="row ownerOnly"><input id="cName" placeholder="Customer Name"><input id="cPhone" placeholder="Customer Mobile"><input id="cLoan" placeholder="Loan ID / Account No"></div>
 <div class="row ownerOnly"><input id="cAmt" type="number" placeholder="Total Due Amount ₹"><input id="cEmi" type="number" placeholder="EMI Amount ₹"><select id="cAgent"><option>Select Agent</option></select></div>
 <div class="row ownerOnly"><input id="cAddr" placeholder="Address / Area"><select id="cStatus"><option>Pending</option><option>Promise to Pay</option><option>Paid</option><option>Not Reachable</option><option>Dispute</option></select></div>
 <button class="btn-blue ownerOnly" onclick="addCase()" style="width:100%">Add Case (Owner Only)</button>
-<div style="margin-top:12px"><input id="caseSearch" placeholder="🔍 Search Customer / Loan ID / Agent..." oninput="renderCases()" style="width:100%"></div>
+<div style="margin-top:12px"><input id="caseSearch" placeholder="🔍 Name / LAN Number / Mobile / Agent se Search..." oninput="renderCases()" style="width:100%"></div>
 <div id="caseList" style="margin-top:10px"></div></div>
 </div>
 <div id="collect" class="hidden">
@@ -155,6 +163,13 @@ button{padding:12px 14px;border:none;border-radius:10px;font-weight:bold;cursor:
 <div class="box"><h3>💸 Auto Salary - Present / Absent ke hisaab se <span class="lock">🔒 Owner Only</span></h3>
 <p style="font-size:12px;color:#94a3b8;margin-bottom:10px">Formula: Monthly Salary / 30 * Present Days. Jitne din Attendance me Present nahi hai, wo Absent mana jayega.</p>
 <div id="salaryList"></div></div>
+</div>
+</div>
+<div id="viewModal" class="modal hidden" onclick="if(event.target.id==='viewModal') closeView()">
+<div class="modalBox">
+<h3>👤 Customer Full Details</h3>
+<div id="viewContent"></div>
+<button class="btn-blue" style="width:100%;margin-top:12px" onclick="closeView()">❌ Close</button>
 </div>
 </div>
 <script>
@@ -182,6 +197,7 @@ let currentRole=localStorage.getItem('rec_role')||'';
 let currentAgent=JSON.parse(localStorage.getItem('rec_current_agent')||'null');
 let currentOtp='';
 let isCloudUpdate=false;
+let selectedCases=new Set();
 function saveAll(){
   localStorage.setItem('rec_agents',JSON.stringify(agents));
   localStorage.setItem('rec_cases',JSON.stringify(cases));
@@ -234,17 +250,63 @@ function deleteAgent(i){
   if(!confirm('Pakka Delete karna hai ' + agents[i].name + ' ko?')) return;
   agents.splice(i,1); saveAll(); renderAll();
 }
+// AGENT KI COLLECTION SAHI SE NIKALNE WALA - Exe Name alag ho tab bhi
+function normName(s){ return String(s||'').toLowerCase().trim().replace(/\s+/g,' '); }
+function agentCollection(agentName){
+  let n = normName(agentName);
+  let total = 0; let count = 0;
+  collects.forEach(col=>{
+    let caseOfCol = cases.find(c=>String(c.id)===String(col.caseId));
+    let colAgent = normName(col.agent);
+    let caseAgent = caseOfCol ? normName(caseOfCol.agent) : '';
+    if(colAgent===n || caseAgent===n || colAgent.includes(n) || n.includes(colAgent) && colAgent.length>2){
+      total += col.amt; count++;
+    }
+  });
+  return {total, count};
+}
 function showApp(){document.getElementById('loginScreen').classList.add('hidden');document.getElementById('mainApp').classList.remove('hidden');let isOwner=currentRole==='owner';document.getElementById('whoIs').innerText=isOwner?'👑 Logged in as OWNER - Sab kuch kar sakte ho':'👨‍💼 Logged in as AGENT - '+currentAgent.name+' - View Only + Visit Add kar sakte ho';document.querySelectorAll('.ownerOnly').forEach(e=>{e.style.display=isOwner?'':'none';});if(!isOwner){showTab('dash');}renderAll();}
 function showTab(t){['dash','agent','attend','cases','collect','visit','salary'].forEach(x=>{document.getElementById(x).classList.add('hidden');});document.getElementById(t).classList.remove('hidden');['t1','t2','t3','t4','t5','t6','t7'].forEach(id=>document.getElementById(id).classList.remove('active'));document.getElementById('t'+({dash:1,agent:2,attend:3,cases:4,collect:5,visit:6,salary:7}[t])).classList.add('active');renderAll();}
-function addCase(){if(currentRole!=='owner')return;let n=document.getElementById('cName').value.trim(),ph=document.getElementById('cPhone').value.trim(),loan=document.getElementById('cLoan').value.trim(),amt=parseInt(document.getElementById('cAmt').value||0),emi=parseInt(document.getElementById('cEmi').value||0),ag=document.getElementById('cAgent').value,addr=document.getElementById('cAddr').value,st=document.getElementById('cStatus').value;if(!n||!amt){alert('Enter Customer Name and Amount');return;}cases.push({id:Date.now(),name:n,phone:ph,loan,amt,emi,agent:ag,addr,status:st,paid:0});saveAll();renderAll();alert('Case Added ✅ Sabko dikhega');}
-function deleteCase(id){if(currentRole!=='owner')return;if(!confirm('Delete this case?'))return;cases=cases.filter(c=>c.id!==id);saveAll();renderAll();}
-function addCollection(){if(currentRole!=='owner')return;let cid=document.getElementById('colCase').value,amt=parseInt(document.getElementById('colAmt').value||0),mode=document.getElementById('colMode').value,rem=document.getElementById('colRemark').value;if(!cid||!amt){alert('Select Case and Amount');return;}let c=cases.find(x=>x.id==cid);if(!c)return;collects.push({caseId:cid,customer:c.name,agent:c.agent,amt,mode,remark:rem,date:new Date().toISOString().slice(0,10),time:new Date().toLocaleTimeString()});c.paid+=amt;if(c.paid>=c.amt)c.status='Paid';saveAll();document.getElementById('colAmt').value='';renderAll();alert('Collection Saved ✅ ₹'+amt);}
+function addCase(){if(currentRole!=='owner')return;let n=document.getElementById('cName').value.trim(),ph=document.getElementById('cPhone').value.trim(),loan=document.getElementById('cLoan').value.trim(),amt=parseInt(document.getElementById('cAmt').value||0),emi=parseInt(document.getElementById('cEmi').value||0),ag=document.getElementById('cAgent').value,addr=document.getElementById('cAddr').value,st=document.getElementById('cStatus').value;if(!n||!amt){alert('Enter Customer Name and Amount');return;}cases.push({id:Date.now(),name:n,phone:ph,loan,amt,emi,agent:ag,addr,status:st,paid:0,od:amt,pos:amt});saveAll();renderAll();alert('Case Added ✅ Sabko dikhega');}
+function deleteCase(id){if(currentRole!=='owner')return;if(!confirm('Delete this case?'))return;cases=cases.filter(c=>c.id!==id);selectedCases.delete(String(id));saveAll();renderAll();}
+function clearAllCases(){if(currentRole!=='owner')return;if(!confirm('PAKKA? Saare '+cases.length+' Cases delete ho jayenge. Ye wapas nahi aayega.'))return;if(!confirm('Last Confirm - Clear All kar du?'))return;cases=[];selectedCases.clear();saveAll();renderAll();alert('Saare Old Cases Delete Ho Gaye ✅ Ab nayi Excel daal do.');}
+function toggleSelectCase(id, checked){ if(checked) selectedCases.add(String(id)); else selectedCases.delete(String(id)); }
+function deleteSelectedCases(){if(currentRole!=='owner')return;if(selectedCases.size===0){alert('Pehle kisi Case pe tick lagao');return;}if(!confirm(selectedCases.size+' Cases delete kar du?'))return;cases=cases.filter(c=>!selectedCases.has(String(c.id)));selectedCases.clear();saveAll();renderAll();alert('Selected Cases Delete Ho Gaye ✅');}
+// CUSTOMER FULL DETAILS VIEW - OD SAHIT
+function viewCustomer(id){
+  let c=cases.find(x=>String(x.id)===String(id)); if(!c) return;
+  let od = c.od!==undefined ? c.od : c.amt;
+  let pos = c.pos!==undefined ? c.pos : c.amt;
+  let balOD = Math.max(0, od - (c.paid||0));
+  let caseCollects = collects.filter(x=>String(x.caseId)===String(c.id));
+  let caseVisits = visits.filter(x=>String(x.caseId)===String(c.id));
+  let collHtml = caseCollects.length ? caseCollects.map(x=>`₹${x.amt.toLocaleString('en-IN')} - ${x.date} - ${x.mode} - ${x.remark||''}`).join('<br>') : 'Koi Collection nahi hui';
+  let visitHtml = caseVisits.length ? caseVisits.map(x=>`${x.date} ${x.time} - ${x.result} - ${x.remark||''}`).join('<br>') : 'Koi Visit nahi hui';
+  document.getElementById('viewContent').innerHTML = `
+    <p><b>Customer Name:</b> ${c.name}</p>
+    <p><b>LAN Number:</b> ${c.loan||'-'}</p>
+    <p><b>Mobile:</b> ${c.phone||'-'}</p>
+    <p><b>Address:</b> ${c.addr||'-'}</p>
+    <p><b>Agent / Exe Name:</b> ${c.agent||'-'}</p>
+    <p><b>Status:</b> ${c.status}</p>
+    <p><b>OD Amount:</b> ₹${Number(od).toLocaleString('en-IN')}</p>
+    <p><b>POS Amount:</b> ₹${Number(pos).toLocaleString('en-IN')}</p>
+    <p><b>EMI Amount:</b> ₹${Number(c.emi||0).toLocaleString('en-IN')}</p>
+    <p><b>Total Due (POS):</b> ₹${Number(c.amt).toLocaleString('en-IN')}</p>
+    <p><b>Paid:</b> ₹${Number(c.paid||0).toLocaleString('en-IN')}</p>
+    <p><b>OD Balance Baki:</b> ₹${balOD.toLocaleString('en-IN')}</p>
+    <p><b>Collection History:</b><br>${collHtml}</p>
+    <p><b>Visit History:</b><br>${visitHtml}</p>
+  `;
+  document.getElementById('viewModal').classList.remove('hidden');
+}
+function closeView(){ document.getElementById('viewModal').classList.add('hidden'); }
+function addCollection(){if(currentRole!=='owner')return;let cid=document.getElementById('colCase').value,amt=parseInt(document.getElementById('colAmt').value||0),mode=document.getElementById('colMode').value,rem=document.getElementById('colRemark').value;if(!cid||!amt){alert('Select Case and Amount');return;}let c=cases.find(x=>x.id==cid);if(!c)return;collects.push({caseId:cid,customer:c.name,agent:c.agent,amt,mode,remark:rem,date:new Date().toISOString().slice(0,10),time:new Date().toLocaleTimeString()});c.paid+=amt;if(c.paid>= (c.od||c.amt))c.status='Paid';saveAll();document.getElementById('colAmt').value='';renderAll();alert('Collection Saved ✅ ₹'+amt);}
 function setTarget(){if(currentRole!=='owner')return;let v=parseInt(document.getElementById('newTarget').value||0);if(!v){alert('Enter New Target');return;}target=v;saveAll();renderAll();alert('Target Updated: ₹'+v.toLocaleString('en-IN'));}
 function saveAttend(){if(currentRole!=='owner')return;let d=document.getElementById('attDate').value;if(!attend[d])attend[d]={};agents.forEach(a=>{attend[d][a.name]=tempAtt[a.name]||attend[d][a.name]||'Absent';});saveAll();tempAtt={};alert('Attendance Saved ✅ Jo Present nahi hai wo Absent mana jayega.');renderAll();}
 function punchAllPresent(){if(currentRole!=='owner')return;agents.forEach(a=>{tempAtt[a.name]='Present';tempTime[a.name]=new Date().toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'});});renderAttend();}
 function showPresentOnly(){let d=document.getElementById('attDate').value;let list=agents.filter(a=>(tempAtt[a.name]||(attend[d]&&attend[d][a.name]))==='Present');alert('Present Today: '+list.length+'\n'+list.map(a=>a.name).join(', '));}
 function markPresent(name){if(currentRole!=='owner')return;let now=new Date();tempAtt[name]='Present';tempTime[name]=now.toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'});if(now.getHours()>10||(now.getHours()===10&&now.getMinutes()>15)){if(confirm(name+' came after 10:15. Mark as Late?'))tempAtt[name]='Late';}renderAttend();}
-// TERI EXCEL WALI HEADING AUTO PAKADNE WALA FUNCTION
 function pickVal(row, names){
   for(let k in row){
     let clean = k.toString().toLowerCase().trim().replace(/[^a-z0-9]/g,'');
@@ -293,11 +355,58 @@ function handleExcel(e){
   reader.readAsArrayBuffer(file); e.target.value='';
 }
 function addVisit(){let cid=document.getElementById('visitCase').value;let remark=document.getElementById('visitRemark').value;let result=document.getElementById('visitResult').value;if(!cid){alert('Case select karo');return;}let c=cases.find(x=>x.id==cid);if(!c)return;if(!navigator.geolocation){alert('Is phone me Location support nahi hai');return;}navigator.geolocation.getCurrentPosition(pos=>{visits.push({caseId:cid,customer:c.name,agent:currentRole==='agent'?currentAgent.name:c.agent,remark,result,date:new Date().toISOString().slice(0,10),time:new Date().toLocaleTimeString(),lat:pos.coords.latitude,lng:pos.coords.longitude,map:'https://maps.google.com/?q='+pos.coords.latitude+','+pos.coords.longitude});saveAll();document.getElementById('visitRemark').value='';renderAll();alert('Visit Saved ✅ Location Auto Aa Gayi: '+pos.coords.latitude.toFixed(4)+', '+pos.coords.longitude.toFixed(4));},err=>{alert('Location ON karo bina Location ke Visit save nahi hogi. Phone ki Location permission do.');},{enableHighAccuracy:true,timeout:10000});}
-function renderAll(){let today=new Date().toISOString().slice(0,10);let month=today.slice(0,7);let tColl=collects.filter(c=>c.date===today).reduce((s,c)=>s+c.amt,0);let mColl=collects.filter(c=>c.date.startsWith(month)).reduce((s,c)=>s+c.amt,0);let due=cases.reduce((s,c)=>s+(c.amt-c.paid),0);document.getElementById('todayColl').innerText='₹'+tColl.toLocaleString('en-IN');document.getElementById('monthColl').innerText='₹'+mColl.toLocaleString('en-IN');document.getElementById('totalDue').innerText='₹'+due.toLocaleString('en-IN');document.getElementById('totalAgents').innerText=agents.length;document.getElementById('targetVal').innerText=target.toLocaleString('en-IN');document.getElementById('achVal').innerText=mColl.toLocaleString('en-IN');let per=target?Math.min(100,Math.round(mColl/target*100)):0;document.getElementById('targetPer').innerText=per+'%';document.getElementById('targetBar').style.width=per+'%';document.getElementById('today').innerText=new Date().toDateString()+' • '+agents.length+' Agents • '+cases.length+' Cases • '+visits.length+' Visits';document.getElementById('forgotList').innerHTML=forgotReqs.slice().reverse().map((f,i)=>{let idx=forgotReqs.length-1-i;return `<div class="item"><div><b>${f.name} - ${f.email}</b><br><small>${f.time} • Status: ${f.status} ${f.resetCode?'• Reset Code: '+f.resetCode:''}</small></div><button class="btn-yellow" onclick="ownerGenerateReset(${idx})">🔑 Generate Reset Code</button></div>`}).join('')||'<p style="color:#94a3b8">Koi Forgot Request nahi hai</p>';document.getElementById('agentList').innerHTML=agents.map((a,i)=>{let coll=collects.filter(c=>c.agent===a.name).reduce((s,c)=>s+c.amt,0);return `<div class="item"><div><b>${a.name}</b><br><small>${a.phone} • ${a.email} • ${a.area}<br>Salary: ₹${a.salary||0} • ${a.verified?'✅ Verified':'⏳ OTP Pending - OTP: '+(a.otp||'')}</small><br><button class="btn-gray" style="padding:6px 10px;margin-top:6px" onclick="revealCode(${i})">👁 Show Code / OTP</button><button class="btn-yellow" style="padding:6px 10px;margin-top:6px" onclick="editAgent(${i})">✏️ Edit</button><button class="btn-red" style="padding:6px 10px;margin-top:6px" onclick="deleteAgent(${i})">🗑 Delete</button></div><div style="text-align:right"><b style="color:#22c55e">₹${coll.toLocaleString('en-IN')}</b><br><small>Total Collection</small></div></div>`}).join('')||'<p style="color:#94a3b8">No agent yet</p>';renderAttend();renderSalary();document.getElementById('cAgent').innerHTML='<option>Select Agent</option>'+agents.map(a=>`<option>${a.name}</option>`).join('');document.getElementById('colCase').innerHTML='<option value="">Select Case</option>'+cases.map(c=>`<option value="${c.id}">${c.name} - ₹${(c.amt-c.paid).toLocaleString('en-IN')} Pending - ${c.loan}</option>`).join('');document.getElementById('visitCase').innerHTML='<option value="">Select Case for Visit</option>'+cases.map(c=>`<option value="${c.id}">${c.name} - ${c.loan} - Agent: ${c.agent}</option>`).join('');renderCases();document.getElementById('collectList').innerHTML=collects.slice().reverse().slice(0,20).map(c=>`<div class="item"><div><b>₹${c.amt.toLocaleString('en-IN')} - ${c.customer}</b><br><small>${c.date} • ${c.agent} • ${c.mode} • ${c.remark}</small></div><span class="badge paid">Done</span></div>`).join('')||'<p style="color:#94a3b8">No collection yet</p>';document.getElementById('visitList').innerHTML=visits.slice().reverse().map(v=>`<div class="item"><div><b>${v.customer} - ${v.result}</b><br><small>${v.date} ${v.time} • Agent: ${v.agent} • ${v.remark}<br>📍 Location: ${v.lat.toFixed(5)}, ${v.lng.toFixed(5)}</small><br><a href="${v.map}" target="_blank"><button class="btn-blue" style="padding:6px 10px;margin-top:4px">🗺 Open Map</button></a></div></div>`).join('')||'<p style="color:#94a3b8">No visit yet</p>';let map={};collects.forEach(c=>{if(c.date===today)map[c.agent]=(map[c.agent]||0)+c.amt;});document.getElementById('topAgents').innerHTML=Object.entries(map).sort((a,b)=>b[1]-a[1]).map(([n,amt])=>`<div class="item"><b>${n}</b><b style="color:#22c55e">₹${amt.toLocaleString('en-IN')}</b></div>`).join('')||'<p style="color:#94a3b8">No collection today</p>';document.getElementById('todayActivity').innerHTML=collects.filter(c=>c.date===today).slice().reverse().map(c=>`<div class="item"><div><b>${c.customer}</b><br><small>${c.agent} collected • ${c.time}</small></div><b>₹${c.amt.toLocaleString('en-IN')}</b></div>`).join('')||'<p style="color:#94a3b8">No activity today</p>';}
+function renderAll(){
+  let today=new Date().toISOString().slice(0,10);let month=today.slice(0,7);
+  let tColl=collects.filter(c=>c.date===today).reduce((s,c)=>s+c.amt,0);
+  let mColl=collects.filter(c=>c.date.startsWith(month)).reduce((s,c)=>s+c.amt,0);
+  let dueOD=cases.reduce((s,c)=>s+((c.od!==undefined?c.od:c.amt) - (c.paid||0)),0);
+  if(dueOD<0) dueOD=0;
+  document.getElementById('todayColl').innerText='₹'+tColl.toLocaleString('en-IN');
+  document.getElementById('monthColl').innerText='₹'+mColl.toLocaleString('en-IN');
+  document.getElementById('totalDue').innerText='₹'+Math.round(dueOD).toLocaleString('en-IN');
+  document.getElementById('totalAgents').innerText=agents.length;
+  document.getElementById('targetVal').innerText=target.toLocaleString('en-IN');
+  document.getElementById('achVal').innerText=mColl.toLocaleString('en-IN');
+  let per=target?Math.min(100,Math.round(mColl/target*100)):0;document.getElementById('targetPer').innerText=per+'%';document.getElementById('targetBar').style.width=per+'%';
+  document.getElementById('today').innerText=new Date().toDateString()+' • '+agents.length+' Agents • '+cases.length+' Cases • '+visits.length+' Visits';
+  document.getElementById('forgotList').innerHTML=forgotReqs.slice().reverse().map((f,i)=>{let idx=forgotReqs.length-1-i;return `<div class="item"><div><b>${f.name} - ${f.email}</b><br><small>${f.time} • Status: ${f.status} ${f.resetCode?'• Reset Code: '+f.resetCode:''}</small></div><button class="btn-yellow" onclick="ownerGenerateReset(${idx})">🔑 Generate Reset Code</button></div>`}).join('')||'<p style="color:#94a3b8">Koi Forgot Request nahi hai</p>';
+  document.getElementById('agentList').innerHTML=agents.map((a,i)=>{
+    let ac = agentCollection(a.name);
+    return `<div class="item"><div><b>${a.name}</b><br><small>${a.phone} • ${a.email} • ${a.area}<br>Salary: ₹${a.salary||0} • ${a.verified?'✅ Verified':'⏳ OTP Pending - OTP: '+(a.otp||'')}</small><br><small style="color:#fbbf24">Collection: ${ac.count} baar • Total: ₹${ac.total.toLocaleString('en-IN')}</small><br><button class="btn-gray" style="padding:6px 10px;margin-top:6px" onclick="revealCode(${i})">👁 Show Code / OTP</button><button class="btn-yellow" style="padding:6px 10px;margin-top:6px" onclick="editAgent(${i})">✏️ Edit</button><button class="btn-red" style="padding:6px 10px;margin-top:6px" onclick="deleteAgent(${i})">🗑 Delete</button></div><div style="text-align:right"><b style="color:#22c55e">₹${ac.total.toLocaleString('en-IN')}</b><br><small>Total Collection</small><br><small>${ac.count} Collections</small></div></div>`
+  }).join('')||'<p style="color:#94a3b8">No agent yet</p>';
+  renderAttend();renderSalary();
+  document.getElementById('cAgent').innerHTML='<option>Select Agent</option>'+agents.map(a=>`<option>${a.name}</option>`).join('');
+  document.getElementById('colCase').innerHTML='<option value="">Select Case</option>'+cases.map(c=>`<option value="${c.id}">${c.name} - OD ₹${((c.od||c.amt)-(c.paid||0)).toLocaleString('en-IN')} Pending - ${c.loan}</option>`).join('');
+  document.getElementById('visitCase').innerHTML='<option value="">Select Case for Visit</option>'+cases.map(c=>`<option value="${c.id}">${c.name} - ${c.loan} - Agent: ${c.agent}</option>`).join('');
+  renderCases();
+  document.getElementById('collectList').innerHTML=collects.slice().reverse().slice(0,20).map(c=>`<div class="item"><div><b>₹${c.amt.toLocaleString('en-IN')} - ${c.customer}</b><br><small>${c.date} • ${c.agent} • ${c.mode} • ${c.remark}</small></div><span class="badge paid">Done</span></div>`).join('')||'<p style="color:#94a3b8">No collection yet</p>';
+  document.getElementById('visitList').innerHTML=visits.slice().reverse().map(v=>`<div class="item"><div><b>${v.customer} - ${v.result}</b><br><small>${v.date} ${v.time} • Agent: ${v.agent} • ${v.remark}<br>📍 Location: ${v.lat.toFixed(5)}, ${v.lng.toFixed(5)}</small><br><a href="${v.map}" target="_blank"><button class="btn-blue" style="padding:6px 10px;margin-top:4px">🗺 Open Map</button></a></div></div>`).join('')||'<p style="color:#94a3b8">No visit yet</p>';
+  let map={};collects.forEach(c=>{if(c.date===today)map[c.agent]=(map[c.agent]||0)+c.amt;});
+  document.getElementById('topAgents').innerHTML=Object.entries(map).sort((a,b)=>b[1]-a[1]).map(([n,amt])=>`<div class="item"><b>${n}</b><b style="color:#22c55e">₹${amt.toLocaleString('en-IN')}</b></div>`).join('')||'<p style="color:#94a3b8">No collection today</p>';
+  document.getElementById('todayActivity').innerHTML=collects.filter(c=>c.date===today).slice().reverse().map(c=>`<div class="item"><div><b>${c.customer}</b><br><small>${c.agent} collected • ${c.time}</small></div><b>₹${c.amt.toLocaleString('en-IN')}</b></div>`).join('')||'<p style="color:#94a3b8">No activity today</p>';
+}
 function renderAttend(){let d=document.getElementById('attDate').value||new Date().toISOString().slice(0,10);document.getElementById('attDate').value=d;let list=document.getElementById('attendList');let pc=0,ac=0,fc=0;if(currentRole==='agent'&&currentAgent){let cur=attend[d]&&attend[d][currentAgent.name]||'Not Marked - Owner mark karega';list.innerHTML=`<div class="item"><div><b>${currentAgent.name}</b><br><small>${currentAgent.area} • Aaj: ${cur}</small></div><b style="color:#22c55e">${cur}</b></div><p style="font-size:12px;color:#fbbf24">Agent khud Present nahi laga sakta. Sirf Owner laga sakta hai.</p>`;document.getElementById('presentSummary').innerHTML='';return;}list.innerHTML=agents.map(a=>{let cur=tempAtt[a.name]||(attend[d]&&attend[d][a.name])||'';let tm=tempTime[a.name]||'';if(cur==='Present')pc++;if(cur==='Absent')ac++;if(cur==='On Field')fc++;return `<div class="item"><div><b>${a.name}</b><br><small>${a.area} ${tm?'• ⏰ '+tm:''}</small></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="${cur==='Present'?'btn-green':'btn-gray'}" onclick="markPresent('${a.name}')">✅ Present</button><button class="${cur==='Absent'?'btn-red':'btn-gray'}" onclick="tempAtt['${a.name}']='Absent';renderAttend()">❌ Absent</button><button class="${cur==='On Field'?'btn-blue':'btn-gray'}" onclick="tempAtt['${a.name}']='On Field';tempTime['${a.name}']=new Date().toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'});renderAttend()">🚶 On Field</button></div></div>`}).join('')||'Add Agent first';document.getElementById('presentSummary').innerHTML=`<p style="font-size:13px">✅ Present: <b style="color:#22c55e">${pc}</b> • ❌ Absent: <b style="color:#ef4444">${ac}</b> • 🚶 On Field: <b style="color:#60a5fa">${fc}</b></p>`;}
 function renderSalary(){let month=new Date().toISOString().slice(0,7);let html=agents.map(a=>{let present=0,absent=0;Object.keys(attend).forEach(d=>{if(d.startsWith(month)){let s=attend[d][a.name];if(s==='Present'||s==='Late'||s==='On Field')present++;else if(s==='Absent')absent++;}});let perDay=(a.salary||0)/30;let payable=Math.round(perDay*present);return `<div class="item"><div><b>${a.name}</b><br><small>Monthly: ₹${(a.salary||0).toLocaleString('en-IN')} • Per Day: ₹${Math.round(perDay)}<br>✅ Present: ${present} • ❌ Absent: ${absent} • Login nahi = Absent</small></div><div style="text-align:right"><b style="color:#22c55e">Salary: ₹${payable.toLocaleString('en-IN')}</b><br><small>Auto Generated</small></div></div>`}).join('');document.getElementById('salaryList').innerHTML=html||'<p style="color:#94a3b8">Pehle Agent add karo</p>';}
-function renderCases(){let q=(document.getElementById('caseSearch').value||'').toLowerCase();let list=document.getElementById('caseList');let isOwner=currentRole==='owner';list.innerHTML=cases.filter(c=>c.name.toLowerCase().includes(q)||(c.loan||'').toLowerCase().includes(q)||(c.agent||'').toLowerCase().includes(q)).map(c=>{let bal=c.amt-c.paid;let cls=c.status==='Paid'?'paid':c.status==='Promise to Pay'?'ptp':c.status==='Pending'?'pending':'visit';let visitBtn=currentRole==='agent'?`<button class="btn-yellow" style="padding:8px 10px" onclick="document.getElementById('visitCase').value='${c.id}';showTab('visit')">📍 Add Visit</button>`:'';let delBtn=isOwner?`<button class="btn-red" style="padding:8px 10px" onclick="deleteCase(${c.id})">🗑 Delete (Owner)</button>`:'';let odPos = (c.od||c.pos) ? `<br><small style="color:#fbbf24">OD: ₹${(c.od||0).toLocaleString('en-IN')} • POS: ₹${(c.pos||c.amt).toLocaleString('en-IN')} • EMI: ₹${(c.emi||0).toLocaleString('en-IN')}</small>` : '';return `<div class="item"><div><b>${c.name} - ${c.loan}</b><br><small>${c.phone} • ${c.addr} • Agent: ${c.agent}<br>Due: ₹${c.amt.toLocaleString('en-IN')} • Paid: ₹${c.paid.toLocaleString('en-IN')} • <b style="color:#ef4444">Balance: ₹${bal.toLocaleString('en-IN')}</b></small>${odPos}<br><span class="badge ${cls}">${c.status}</span></div><div style="display:flex;flex-direction:column;gap:6px"><a href="tel:${c.phone}"><button class="btn-blue">📞 Call</button></a>${visitBtn}${delBtn}</div></div>`}).join('')||'<p style="color:#94a3b8">No case yet - Excel se ya Owner se add karo</p>';}
-function exportAll(){if(currentRole!=='owner'){alert('Only Owner');return;}let csv='Customer,Loan,Agent,Total Due,Paid,Balance,Status,Date,Collection,Mode,OD,POS,EMI\n';cases.forEach(c=>{csv+=`${c.name},${c.loan},${c.agent},${c.amt},${c.paid},${c.amt-c.paid},${c.status},,, ,${c.od||''},${c.pos||''},${c.emi||''}\n`;});collects.forEach(c=>{csv+=`${c.customer},,${c.agent},,, ,Collection,${c.date},${c.amt},${c.mode}\n`;});let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='recovery-report.csv';a.click();}
+function renderCases(){
+  let q=(document.getElementById('caseSearch').value||'').toLowerCase().trim();
+  let list=document.getElementById('caseList');
+  let isOwner=currentRole==='owner';
+  let filtered = cases.filter(c=>{
+    if(!q) return true;
+    return (c.name||'').toLowerCase().includes(q) || (c.loan||'').toLowerCase().includes(q) || (c.agent||'').toLowerCase().includes(q) || (c.phone||'').toLowerCase().includes(q) || (c.addr||'').toLowerCase().includes(q);
+  });
+  list.innerHTML=filtered.map(c=>{
+    let od = c.od!==undefined ? c.od : c.amt;
+    let balOD = Math.max(0, od - (c.paid||0));
+    let cls=c.status==='Paid'?'paid':c.status==='Promise to Pay'?'ptp':c.status==='Pending'?'pending':'visit';
+    let visitBtn=currentRole==='agent'?`<button class="btn-yellow" style="padding:8px 10px" onclick="document.getElementById('visitCase').value='${c.id}';showTab('visit')">📍 Add Visit</button>`:''; 
+    let delBtn=isOwner?`<button class="btn-red" style="padding:8px 10px" onclick="deleteCase(${c.id})">🗑 Delete</button>`:''; 
+    let checked = selectedCases.has(String(c.id)) ? 'checked' : '';
+    let checkBox = isOwner ? `<input type="checkbox" ${checked} onchange="toggleSelectCase(${c.id}, this.checked)" style="flex:none;width:20px;height:20px;accent-color:#ef4444">` : '';
+    return `<div class="item"><div style="display:flex;gap:8px;align-items:flex-start">${checkBox}<div><b>${c.name} - ${c.loan}</b><br><small>${c.phone} • ${c.addr} • Agent: ${c.agent}<br>OD: ₹${Number(od).toLocaleString('en-IN')} • POS: ₹${Number(c.pos||c.amt).toLocaleString('en-IN')} • EMI: ₹${Number(c.emi||0).toLocaleString('en-IN')}<br>Paid: ₹${(c.paid||0).toLocaleString('en-IN')} • <b style="color:#ef4444">OD Balance: ₹${balOD.toLocaleString('en-IN')}</b></small><br><span class="badge ${cls}">${c.status}</span></div></div><div style="display:flex;flex-direction:column;gap:6px"><button class="btn-blue" onclick="viewCustomer(${c.id})">👁 View Details</button><a href="tel:${c.phone}"><button class="btn-blue">📞 Call</button></a>${visitBtn}${delBtn}</div></div>`
+  }).join('')||'<p style="color:#94a3b8">No case yet - Excel se ya Owner se add karo</p>';
+}
+function exportAll(){if(currentRole!=='owner'){alert('Only Owner');return;}let csv='Customer,LAN,Agent,OD,POS,EMI,Paid,OD Balance,Status,Date,Collection,Mode\n';cases.forEach(c=>{csv+=`${c.name},${c.loan},${c.agent},${c.od||c.amt},${c.pos||c.amt},${c.emi||0},${c.paid},${(c.od||c.amt)-(c.paid||0)},${c.status},,\n`;});collects.forEach(c=>{csv+=`${c.customer},,${c.agent},,,, ,Collection,${c.date},${c.amt},${c.mode}\n`;});let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='recovery-report.csv';a.click();}
 function exportBackup(){let data={agents,cases,collects,attend,visits,forgotReqs,target,ownerPin};let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));a.download='recovery-backup.json';a.click();alert('Backup download ho gaya. Isko dusre phone me Import karne se wahan bhi same data dikhega.');}
 function importBackup(e){let f=e.target.files[0];if(!f)return;let r=new FileReader();r.onload=function(){try{let d=JSON.parse(r.result);agents=d.agents||agents;cases=d.cases||cases;collects=d.collects||collects;attend=d.attend||attend;visits=d.visits||visits;forgotReqs=d.forgotReqs||forgotReqs;target=d.target||target;ownerPin=d.ownerPin||ownerPin;saveAll();renderAll();alert('Sync Ho Gaya ✅ Ab sabko same data dikhega');}catch(err){alert('Galat Backup file hai');}};r.readAsText(f);}
 document.getElementById('attDate').value=new Date().toISOString().slice(0,10);
