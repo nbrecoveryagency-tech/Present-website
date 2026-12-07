@@ -3,8 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Smart Recovery Agency - Fixed</title>
+<title>Smart Recovery Agency - LIVE</title>
 <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <style>
 *{margin:0;padding:0;box-sizing:border-box;font-family:'Segoe UI',sans-serif}
 body{background:#0f172a;color:#fff;padding:12px}
@@ -37,10 +39,10 @@ button{padding:12px 14px;border:none;border-radius:10px;font-weight:bold;cursor:
 </style>
 </head>
 <body>
-
 <div id="loginScreen" class="login">
 <h1>💼 Smart Recovery Agency</h1>
 <p>Owner ya Agent login karein</p>
+<p id="syncStatus" style="font-size:11px;color:#fbbf24">🔄 LIVE se jud raha hai...</p>
 <div class="role">
 <button id="roleOwner" class="active" onclick="setRole('owner')">👑 Owner</button>
 <button id="roleAgent" onclick="setRole('agent')">👨‍💼 Agent</button>
@@ -66,12 +68,12 @@ button{padding:12px 14px;border:none;border-radius:10px;font-weight:bold;cursor:
 <p style="font-size:11px;margin-top:10px">ID Gmail OTP se hi banegi. Nakli ID nahi banegi.</p>
 </div>
 </div>
-
 <div id="mainApp" class="hidden">
 <div class="top">
 <h1>💼 Smart Recovery Agency</h1>
 <p id="today">Recovery Dashboard</p>
 <p id="whoIs" style="font-size:12px;margin-top:6px;color:#fde68a"></p>
+<p id="syncStatus2" style="font-size:11px;color:#86efac">🟢 LIVE Connected</p>
 <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
 <button onclick="exportAll()" style="background:#fff;color:#4f46e5" class="ownerOnly">⬇ Export Report</button>
 <button onclick="exportBackup()" style="background:#eab308;color:#000" class="ownerOnly">💾 Backup / Sync Data</button>
@@ -88,7 +90,6 @@ button{padding:12px 14px;border:none;border-radius:10px;font-weight:bold;cursor:
 <button id="t6" onclick="showTab('visit')">📍 Visits</button>
 <button id="t7" onclick="showTab('salary')">💸 Salary</button>
 </div>
-
 <div id="dash">
 <div class="cards">
 <div class="card green"><b id="todayColl">₹0</b><span>Today Collection</span></div>
@@ -105,7 +106,6 @@ button{padding:12px 14px;border:none;border-radius:10px;font-weight:bold;cursor:
 <div class="box"><h3>🔥 Today's Top Agents</h3><div id="topAgents"></div></div>
 <div class="box"><h3>⚡ Today's Activity</h3><div id="todayActivity"></div></div>
 </div>
-
 <div id="agent" class="hidden">
 <div class="box"><h3>➕ Add Agent <span class="lock">🔒 Owner Only - Gmail OTP System</span></h3>
 <div class="notice ownerOnly">Step 1: Agent ki ASLI Gmail daalo. Step 2: OTP Generate karo. Step 3: OTP agent ko Gmail/WhatsApp pe bhejo. Agent pehli baar OTP se hi login karega.</div>
@@ -115,7 +115,6 @@ button{padding:12px 14px;border:none;border-radius:10px;font-weight:bold;cursor:
 <div class="row ownerOnly"><input id="agOtpShow" placeholder="OTP yahan aayega - isko agent ko bhejo" readonly><button class="btn-blue" onclick="addAgent()">Add Agent + Send OTP</button></div>
 <div id="agentList"></div></div>
 </div>
-
 <div id="attend" class="hidden">
 <div class="box"><h3>📋 Attendance - Sirf Owner Mark Karega</h3>
 <p style="font-size:12px;color:#94a3b8;margin-bottom:10px">Date: <input type="date" id="attDate" onchange="renderAttend()" style="flex:none;width:150px"> • Agent login na kare to auto Absent • Agent khud Present nahi laga sakta</p>
@@ -125,7 +124,6 @@ button{padding:12px 14px;border:none;border-radius:10px;font-weight:bold;cursor:
 <div id="presentSummary" style="margin-top:12px"></div>
 </div>
 </div>
-
 <div id="cases" class="hidden">
 <div class="box"><h3>📁 Cases - Sabko Dikhega, Change Sirf Owner Karega</h3>
 <div class="ownerOnly" style="background:#0f172a;padding:12px;border-radius:12px;margin-bottom:10px">
@@ -139,7 +137,6 @@ button{padding:12px 14px;border:none;border-radius:10px;font-weight:bold;cursor:
 <div style="margin-top:12px"><input id="caseSearch" placeholder="🔍 Search Customer / Loan ID / Agent..." oninput="renderCases()" style="width:100%"></div>
 <div id="caseList" style="margin-top:10px"></div></div>
 </div>
-
 <div id="collect" class="hidden">
 <div class="box"><h3>💰 Collection <span class="lock">🔒 View Sabko, Entry Owner Only</span></h3>
 <div class="row ownerOnly"><select id="colCase"><option>Select Case</option></select><input id="colAmt" type="number" placeholder="Collected Amount ₹"></div>
@@ -147,7 +144,6 @@ button{padding:12px 14px;border:none;border-radius:10px;font-weight:bold;cursor:
 <button class="btn-green ownerOnly" onclick="addCollection()" style="width:100%">✅ Add Collection</button>
 <div id="collectList" style="margin-top:12px"></div></div>
 </div>
-
 <div id="visit" class="hidden">
 <div class="box"><h3>📍 Visits - Agent Daal Sakta Hai + Auto Location</h3>
 <div class="row"><select id="visitCase"><option value="">Select Case for Visit</option></select><input id="visitRemark" placeholder="Visit Remark - kya hua?"></div>
@@ -155,16 +151,24 @@ button{padding:12px 14px;border:none;border-radius:10px;font-weight:bold;cursor:
 <p style="font-size:11px;color:#94a3b8">Visit dabate hi tumhari live GPS location auto save hogi. Location off hogi to visit save nahi hogi.</p>
 <div id="visitList" style="margin-top:12px"></div></div>
 </div>
-
 <div id="salary" class="hidden">
 <div class="box"><h3>💸 Auto Salary - Present / Absent ke hisaab se <span class="lock">🔒 Owner Only</span></h3>
 <p style="font-size:12px;color:#94a3b8;margin-bottom:10px">Formula: Monthly Salary / 30 * Present Days. Jitne din Attendance me Present nahi hai, wo Absent mana jayega.</p>
 <div id="salaryList"></div></div>
 </div>
 </div>
-
 <script>
-// ===== SHARED SINGLE DATABASE - Sabka data ek hi jagah =====
+const firebaseConfig = {
+  apiKey: "AIzaSyDThz_LoVGDz1FNUQki1pjC3Tb_D7LITSM",
+  authDomain: "recovery-setup.firebaseapp.com",
+  projectId: "recovery-setup",
+  storageBucket: "recovery-setup.firebasestorage.app",
+  messagingSenderId: "193710172265",
+  appId: "1:193710172265:web:6c613afcbd038538ef9af8",
+  measurementId: "G-DJ4LNNCEE3"
+};
+let db = null;
+try{ firebase.initializeApp(firebaseConfig); db = firebase.firestore(); }catch(e){ console.log(e); }
 let agents=JSON.parse(localStorage.getItem('rec_agents')||'[]');
 let cases=JSON.parse(localStorage.getItem('rec_cases')||'[]');
 let collects=JSON.parse(localStorage.getItem('rec_collects')||'[]');
@@ -177,7 +181,31 @@ let tempAtt={}; let tempTime={};
 let currentRole=localStorage.getItem('rec_role')||'';
 let currentAgent=JSON.parse(localStorage.getItem('rec_current_agent')||'null');
 let currentOtp='';
-function saveAll(){localStorage.setItem('rec_agents',JSON.stringify(agents));localStorage.setItem('rec_cases',JSON.stringify(cases));localStorage.setItem('rec_collects',JSON.stringify(collects));localStorage.setItem('rec_attend',JSON.stringify(attend));localStorage.setItem('rec_visits',JSON.stringify(visits));localStorage.setItem('rec_forgot',JSON.stringify(forgotReqs));localStorage.setItem('rec_target',target);localStorage.setItem('rec_owner_pin',ownerPin);}
+let isCloudUpdate=false;
+function saveAll(){
+  localStorage.setItem('rec_agents',JSON.stringify(agents));
+  localStorage.setItem('rec_cases',JSON.stringify(cases));
+  localStorage.setItem('rec_collects',JSON.stringify(collects));
+  localStorage.setItem('rec_attend',JSON.stringify(attend));
+  localStorage.setItem('rec_visits',JSON.stringify(visits));
+  localStorage.setItem('rec_forgot',JSON.stringify(forgotReqs));
+  localStorage.setItem('rec_target',target);
+  localStorage.setItem('rec_owner_pin',ownerPin);
+  if(db && !isCloudUpdate){ db.collection('agency').doc('mainData').set({agents,cases,collects,attend,visits,forgotReqs,target,ownerPin,updatedAt:new Date().toISOString()}).catch(e=>console.log(e)); }
+}
+function applyCloudData(d){
+  if(!d) return; isCloudUpdate=true;
+  agents=d.agents||agents; cases=d.cases||cases; collects=d.collects||collects; attend=d.attend||attend; visits=d.visits||visits; forgotReqs=d.forgotReqs||forgotReqs; target=d.target||target; ownerPin=d.ownerPin||ownerPin;
+  localStorage.setItem('rec_agents',JSON.stringify(agents)); localStorage.setItem('rec_cases',JSON.stringify(cases)); localStorage.setItem('rec_collects',JSON.stringify(collects)); localStorage.setItem('rec_attend',JSON.stringify(attend)); localStorage.setItem('rec_visits',JSON.stringify(visits)); localStorage.setItem('rec_forgot',JSON.stringify(forgotReqs)); localStorage.setItem('rec_target',target); localStorage.setItem('rec_owner_pin',ownerPin);
+  if(currentAgent && currentAgent.email){ let fresh = agents.find(x=>x.email===currentAgent.email); if(fresh) currentAgent=fresh; }
+  renderAll(); isCloudUpdate=false;
+}
+if(db){
+  db.collection('agency').doc('mainData').onSnapshot(doc=>{
+    if(doc.exists){ document.getElementById('syncStatus').innerText='🟢 LIVE Connected - Sab phone me same data'; document.getElementById('syncStatus').style.color='#86efac'; applyCloudData(doc.data()); }
+    else { document.getElementById('syncStatus').innerText='🟡 LIVE Connected - Pehla data save karo'; saveAll(); }
+  }, err=>{ document.getElementById('syncStatus').innerText='🔴 LIVE Fail - Config check karo'; });
+}
 function setRole(r){document.getElementById('roleOwner').classList.toggle('active',r==='owner');document.getElementById('roleAgent').classList.toggle('active',r==='agent');document.getElementById('ownerLogin').classList.toggle('hidden',r!=='owner');document.getElementById('agentLogin').classList.toggle('hidden',r!=='agent');}
 function loginOwner(){let p=document.getElementById('ownerPinInput').value;if(p!==ownerPin){alert('Wrong Owner PIN');return;}currentRole='owner';currentAgent=null;localStorage.setItem('rec_role','owner');localStorage.removeItem('rec_current_agent');showApp();}
 function loginAgent(){let email=document.getElementById('agentEmail').value.trim().toLowerCase();let code=document.getElementById('agentCode').value.trim();let a=agents.find(x=>(x.email||'').toLowerCase()===email);if(!a){alert('Email nahi mili. Owner se pucho.');return;}if(!a.verified){alert('Pehle Gmail OTP se Verify karo. Neeche yellow button dabao.');return;}if(String(a.code)!==String(code)){alert('Wrong Code. Forgot karo to Owner ko request jayegi.');return;}currentRole='agent';currentAgent=a;localStorage.setItem('rec_role','agent');localStorage.setItem('rec_current_agent',JSON.stringify(a));showApp();}
