@@ -1,1 +1,899 @@
-
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Smart Recovery Agency</title>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;font-family:'Segoe UI',sans-serif}
+body{background:#0f172a;color:#fff;padding:12px}
+.top{background:linear-gradient(135deg,#4f46e5,#7c3aed);padding:20px;border-radius:18px}
+.top h1{font-size:22px}.top p{font-size:13px;opacity:.85;margin-top:4px}
+.tabs{display:flex;gap:8px;margin:14px 0;overflow-x:auto}
+.tabs button{padding:11px 16px;border-radius:20px;border:none;background:#1e293b;color:#fff;white-space:nowrap;cursor:pointer}
+.tabs button.active{background:#4f46e5}
+.cards{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.card{background:#1e293b;padding:16px;border-radius:14px}
+.card b{font-size:22px;display:block}.card span{font-size:12px;color:#94a3b8}
+.card.green b{color:#22c55e}.card.yellow b{color:#eab308}.card.red b{color:#ef4444}
+.box{background:#1e293b;padding:16px;border-radius:14px;margin-top:12px}
+.box h3{margin-bottom:12px;font-size:16px}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+input,select,textarea{padding:12px;border:1px solid #334155;background:#0f172a;color:#fff;border-radius:10px;flex:1;min-width:120px;outline:none}
+button{padding:12px 14px;border:none;border-radius:10px;font-weight:bold;cursor:pointer}
+.btn-blue{background:#4f46e5;color:#fff}.btn-green{background:#16a34a;color:#fff}.btn-red{background:#ef4444;color:#fff}.btn-gray{background:#334155;color:#fff}.btn-yellow{background:#eab308;color:#000}
+.item{background:#0f172a;padding:12px;border-radius:12px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.item small{color:#94a3b8}.badge{padding:4px 10px;border-radius:20px;font-size:11px;font-weight:bold}
+.paid{background:#dcfce7;color:#166534}.pending{background:#fee2e2;color:#991b1b}.ptp{background:#fef9c3;color:#854d0e}.visit{background:#dbeafe;color:#1e40af}
+.progress{height:10px;background:#334155;border-radius:10px;overflow:hidden;margin:8px 0}
+.progress div{height:100%;background:#22c55e}
+.hidden{display:none !important}.lock{font-size:11px;color:#fbbf24}
+.login{max-width:420px;margin:40px auto;background:#1e293b;padding:24px;border-radius:18px}
+.login h1{font-size:22px;margin-bottom:4px}.login p{font-size:13px;color:#94a3b8;margin-bottom:16px}
+.role{display:flex;gap:8px;margin-bottom:12px}.role button{flex:1}.role button.active{background:#4f46e5}
+.link{background:none;color:#60a5fa;text-decoration:underline;padding:4px;font-size:12px}
+.notice{background:#fef9c3;color:#854d0e;padding:10px;border-radius:10px;font-size:12px;margin-bottom:10px}
+.modal{position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center;z-index:999;padding:12px}
+.modal.hidden{display:none !important}
+.modalBox{background:#1e293b;padding:20px;border-radius:16px;width:100%;max-width:430px;max-height:85vh;overflow-y:auto}
+.modalBox h3{margin-bottom:12px}.modalBox p{font-size:14px;margin:8px 0;border-bottom:1px solid #334155;padding-bottom:8px}.modalBox p b{color:#fbbf24}
+</style>
+</head>
+<body>
+<div id="loginScreen" class="login">
+<h1>Smart Recovery Agency</h1>
+<p>Owner or Agent Login</p>
+<p id="syncStatus" style="font-size:11px;color:#fbbf24">Connecting to LIVE...</p>
+<p id="loginError" style="font-size:13px;color:#fca5a5;display:none;background:#7f1d1d;padding:10px;border-radius:10px;margin-bottom:10px"></p>
+<button class="btn-gray" style="width:100%;margin-bottom:12px" onclick="refreshFromCloud()">Refresh Data from Cloud</button>
+<div class="role">
+<button id="roleOwner" class="active" onclick="setRole('owner')">Owner</button>
+<button id="roleAgent" onclick="setRole('agent')">Agent</button>
+</div>
+<div id="ownerLogin">
+<input id="ownerPinInput" type="password" placeholder="Owner PIN" style="width:100%;margin-bottom:10px" onkeydown="if(event.key==='Enter') loginOwner()">
+<button class="btn-blue" style="width:100%" onclick="loginOwner()">Owner Login</button>
+<div style="display:flex;justify-content:space-between;margin-top:8px">
+<button class="link" onclick="showOwnerForgot()">Forgot Owner PIN?</button>
+</div>
+<div id="ownerForgotBox" class="hidden" style="margin-top:10px;background:#0f172a;padding:12px;border-radius:12px">
+<p style="font-size:12px;margin-bottom:8px">Enter your Email + Master Key to set a new Owner PIN. Master Key is required.</p>
+<input id="ownerForgotEmail" placeholder="Enter Owner Email" style="width:100%;margin-bottom:8px">
+<input id="ownerForgotMaster" type="password" placeholder="Enter Master Key" style="width:100%;margin-bottom:8px">
+<input id="ownerNewPin" type="password" placeholder="Enter New Owner PIN (min 4 digits)" style="width:100%;margin-bottom:8px">
+<button class="btn-yellow" style="width:100%" onclick="resetOwnerPinViaForgot()">Reset Owner PIN</button>
+</div>
+</div>
+<div id="agentLogin" class="hidden">
+<input id="agentEmail" placeholder="Your Registered Email" style="width:100%;margin-bottom:10px">
+<input id="agentCode" type="password" placeholder="Agent Login Code" style="width:100%;margin-bottom:10px" onkeydown="if(event.key==='Enter') loginAgent()">
+<button class="btn-green" style="width:100%" onclick="loginAgent()">Agent Login</button>
+<button class="btn-yellow" style="width:100%;margin-top:8px" onclick="showVerifyBox()">First Time? Verify with Gmail OTP</button>
+<div id="verifyBox" class="hidden" style="margin-top:10px">
+<input id="verifyEmail" placeholder="Enter Your Email Here for Verification" style="width:100%;margin-bottom:8px">
+<input id="verifyOtp" placeholder="Enter 6-digit OTP from Owner" style="width:100%;margin-bottom:8px">
+<input id="setNewCode" type="password" placeholder="Create New Code (min 4 digits)" style="width:100%;margin-bottom:8px">
+<button class="btn-blue" style="width:100%" onclick="verifyAgentOtp()">Verify and Activate ID</button>
+</div>
+<div style="display:flex;justify-content:space-between;margin-top:8px">
+<button class="link" onclick="forgotAgentCode()">Forgot Code? Send Request to Owner</button>
+</div>
+<p style="font-size:11px;margin-top:10px">ID will be created only with Gmail OTP. Fake ID will not work.</p>
+</div>
+</div>
+<div id="mainApp" class="hidden">
+<div class="top">
+<h1>Smart Recovery Agency</h1>
+<p id="today">Recovery Dashboard</p>
+<p id="whoIs" style="font-size:12px;margin-top:6px;color:#fde68a"></p>
+<p id="syncStatus2" style="font-size:11px;color:#86efac">LIVE Connected</p>
+<div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
+<button onclick="exportAll()" style="background:#fff;color:#4f46e5" class="ownerOnly">Export Report</button>
+<button onclick="exportBackup()" style="background:#eab308;color:#000" class="ownerOnly">Backup / Sync Data</button>
+<label style="background:#fff;color:#4f46e5;padding:12px 14px;border-radius:10px;font-weight:bold;cursor:pointer" class="ownerOnly">Import Sync <input type="file" id="importFile" accept=".json" onchange="importBackup(event)" style="display:none"></label>
+<button onclick="resetMonthData()" style="background:#ef4444;color:#fff" class="ownerOnly">Month Reset - Set All to 0</button>
+<button onclick="logout()" style="background:#ef4444;color:#fff">Logout</button>
+</div>
+</div>
+<div class="tabs">
+<button id="t1" class="active" onclick="showTab('dash')">Dashboard</button>
+<button id="t2" onclick="showTab('agent')">Agents</button>
+<button id="t3" onclick="showTab('attend')">Attendance</button>
+<button id="t4" onclick="showTab('cases')">Cases</button>
+<button id="t5" onclick="showTab('collect')">Collection</button>
+<button id="t6" onclick="showTab('visit')">Visits</button>
+<button id="t7" onclick="showTab('salary')">Salary</button>
+</div>
+<div id="dash">
+<div class="cards">
+<div class="card green"><b id="todayColl">₹0</b><span id="todayCollLabel">Today Collection</span></div>
+<div class="card yellow"><b id="monthColl">₹0</b><span id="monthCollLabel">This Month Collection</span></div>
+<div class="card"><b id="totalDue">₹0</b><span id="totalDueLabel">Total Pending Due (OD Only)</span></div>
+<div class="card red"><b id="totalAgents">0</b><span>Total Agents</span></div>
+</div>
+<div id="myTargetBox" class="box hidden"><h3>My Target</h3><p>Target: ₹<span id="myTargetVal">0</span> • Achieved This Month: ₹<span id="myTargetAch">0</span> • <span id="myTargetPer">0%</span></p><div class="progress"><div id="myTargetBar" style="width:0%"></div></div></div>
+<div id="agentTargetsBox" class="box ownerOnly"><h3>Agent Wise Target</h3><p style="font-size:12px;color:#94a3b8;margin-bottom:10px">Set separate target for each Agent. Agent will see only his own target.</p><div id="agentTargetsList"></div></div>
+<div class="box ownerOnly" style="background:#7f1d1d"><h3>Month Reset - Set All to 0 Now</h3><p style="font-size:13px;margin-bottom:10px">It will ask Owner PIN first. On correct PIN, Today Collection, This Month Collection, Agent Collection, Target Achieved will become 0. Cases will not be deleted, only their Paid will become 0.</p><button class="btn-yellow" onclick="resetMonthData()" style="width:100%">Month Reset Now (PIN Required)</button></div>
+<div id="ownerAlerts" class="box ownerOnly"><h3>Owner Alerts - Forgot Password Requests</h3><div id="forgotList"></div><p style="font-size:12px;color:#94a3b8">When Agent clicks Forgot, request will come here. Only Owner will generate Reset Code.</p></div>
+<div class="box"><h3>Monthly Target <span class="lock">Owner Only - Total Team Target</span></h3>
+<p>Target: ₹<span id="targetVal">500000</span> • Achieved: ₹<span id="achVal">0</span> • <span id="targetPer">0%</span></p>
+<div class="progress"><div id="targetBar" style="width:0%"></div></div>
+<div class="row ownerOnly"><input id="newTarget" type="number" placeholder="New Target"><button class="btn-blue" onclick="setTarget()">Set Target</button></div>
+</div>
+<div class="box"><h3 id="topAgentsTitle">Today's Top Agents</h3><div id="topAgents"></div></div>
+<div class="box"><h3 id="todayActivityTitle">Today's Activity</h3><div id="todayActivity"></div></div>
+</div>
+<div id="agent" class="hidden">
+<div class="box"><h3>Add Agent <span class="lock">Owner Only - Gmail OTP System</span></h3>
+<div class="notice ownerOnly">Step 1: Enter Agent's Real Gmail. Step 2: Generate OTP. Step 3: Send OTP to agent on Gmail/WhatsApp. Agent will login first time with OTP only.</div>
+<div class="row ownerOnly"><input id="agName" placeholder="Agent Full Name"><input id="agPhone" placeholder="Mobile Number"></div>
+<div class="row ownerOnly"><input id="agArea" placeholder="Area - e.g. Firozabad"><input id="agSalaryInput" type="number" placeholder="Monthly Salary - e.g. 15000"></div>
+<div class="row ownerOnly"><input id="agTargetInput" type="number" placeholder="Agent Monthly Target - e.g. 100000"><input id="agEmail" placeholder="Agent's Real Gmail"></div>
+<div class="row ownerOnly"><button class="btn-yellow" onclick="generateGmailOtp()">Generate Gmail OTP</button></div>
+<div class="row ownerOnly"><input id="agOtpShow" placeholder="OTP will appear here - send it to agent" readonly><button class="btn-blue" onclick="addAgent()">Add Agent + Send OTP</button></div>
+<div id="agentList"></div></div>
+</div>
+<div id="attend" class="hidden">
+<div class="box"><h3>Attendance - Owner Can Mark Any Date</h3>
+<p style="font-size:12px;color:#94a3b8;margin-bottom:10px">Date: <input type="date" id="attDate" onchange="onAttDateChange()" style="flex:none;width:150px"> • Select old date, press Present and Save, old Present will also be marked • Agent cannot mark Present by himself</p>
+<div class="row ownerOnly"><button class="btn-green" onclick="punchAllPresent()">Mark All Present</button><button class="btn-blue" onclick="showPresentOnly()">Show Present Only</button></div>
+<div id="attendList"></div>
+<button class="btn-green ownerOnly" onclick="saveAttend()" style="width:100%;margin-top:10px">Save Attendance - For This Date</button>
+<div id="presentSummary" style="margin-top:12px"></div>
+<div class="ownerOnly" style="margin-top:16px;background:#0f172a;padding:12px;border-radius:12px">
+<b>Attendance Excel Sheet - Owner Only</b><br><small style="color:#94a3b8">Download monthly or full sheet. Sheet will be made for the month of the date selected above.</small><br>
+<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+<button class="btn-green" onclick="exportAttendanceExcel()">Download Attendance Excel - This Month</button>
+<button class="btn-blue" onclick="exportAttendanceAllExcel()">Download Full Attendance Excel - All Months</button>
+</div>
+</div>
+</div>
+</div>
+<div id="cases" class="hidden">
+<div class="box"><h3>Cases - Click on Customer, Collection Will Auto Fill</h3>
+<div class="ownerOnly" style="background:#0f172a;padding:12px;border-radius:12px;margin-bottom:10px">
+<b>Auto-Fill from Excel</b><br><small style="color:#94a3b8">Auto: lan number, Name, od, pos, emi amount, add, exe name</small><br>
+<input type="file" id="excelFile" accept=".xlsx,.xls,.csv" onchange="handleExcel(event)" style="margin-top:8px">
+<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+<button class="btn-red" onclick="clearAllCases()">Clear All Old Cases</button>
+<button class="btn-yellow" onclick="deleteSelectedCases()">Delete Selected</button>
+</div>
+<p style="font-size:11px;color:#94a3b8;margin-top:6px">Clear All = Delete all old data at once. Selected = Tick below and delete only selected.</p>
+</div>
+<div class="row ownerOnly"><input id="cName" placeholder="Customer Name"><input id="cPhone" placeholder="Customer Mobile"><input id="cLoan" placeholder="Loan ID / Account Number"></div>
+<div class="row ownerOnly"><input id="cAmt" type="number" placeholder="Total Due Amount"><input id="cEmi" type="number" placeholder="EMI Amount"><select id="cAgent"><option>Select Agent</option></select></div>
+<div class="row ownerOnly"><input id="cAddr" placeholder="Address / Area"><select id="cStatus"><option>Pending</option><option>Promise to Pay</option><option>Paid</option><option>Not Reachable</option><option>Dispute</option></select></div>
+<button class="btn-blue ownerOnly" onclick="addCase()" style="width:100%">Add Case (Owner Only)</button>
+<div style="margin-top:12px"><input id="caseSearch" placeholder="Search by Name / LAN Number / Mobile / Agent" oninput="renderCases()" style="width:100%"></div>
+<div id="caseList" style="margin-top:10px"></div></div>
+</div>
+<div id="collect" class="hidden">
+<div class="box"><h3>Collection - Customer Will Auto Fill</h3>
+<div class="notice">Press <b>Collection</b> on any Customer in Cases, his name will come here automatically. Agent's Collection will be added to his own name only.</div>
+<div id="selectedCustomerBox" style="background:#0f172a;padding:12px;border-radius:12px;margin-bottom:10px;display:none"></div>
+<input id="colSearch" placeholder="Search Customer by Name / LAN Number - e.g. Rahul or 12345" oninput="filterCollectionCases()" style="width:100%;margin-bottom:10px">
+<div id="colSearchResult" style="margin-bottom:10px"></div>
+<div class="row"><select id="colCase" onchange="onColCaseChange()"><option value="">Select Case - A to Z</option></select><input id="colAmt" type="number" placeholder="Collected Amount"></div>
+<div class="row"><select id="colAgent"><option value="">Select Agent - Who Collected?</option></select><select id="colMode"><option>Cash</option><option>UPI</option><option>Bank Transfer</option><option>Cheque</option></select></div>
+<div class="row"><input id="colRemark" placeholder="Remark" style="width:100%"></div>
+<button class="btn-green" onclick="addCollection()" style="width:100%">Add Collection - Will Add to This Agent</button>
+<button class="btn-gray" onclick="clearCollectionForm()" style="width:100%;margin-top:8px">Clear Form</button>
+<div class="ownerOnly" style="margin-top:14px;background:#0f172a;padding:12px;border-radius:12px">
+<b>Collection Excel Sheet - Owner Only</b><br><small style="color:#94a3b8">Which Agent collected how much, from which Customer, on which date - all will come in Excel.</small><br>
+<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+<button class="btn-green" onclick="exportCollectionExcel()">Download Collection Excel - Full List</button>
+<button class="btn-blue" onclick="exportCollectionSummaryExcel()">Download Agent Wise Summary - Who Collected How Much</button>
+</div>
+</div>
+<div class="row ownerOnly" style="margin-top:10px"><button class="btn-red" onclick="resetMonthData()" style="width:100%">Reset Collection to 0 - Month Reset (PIN Required)</button></div>
+<div style="margin-top:14px"><input id="colListSearch" placeholder="Search Collection History by Customer / Agent Name" oninput="renderCollectList()" style="width:100%"></div>
+<div id="collectList" style="margin-top:12px"></div></div>
+</div>
+<div id="visit" class="hidden">
+<div class="box"><h3>Visits - Search by LAN / Name and Select</h3>
+<div class="notice">Agent and Owner both can search Customer from here. Type LAN Number or Name, select Customer from below.</div>
+<input id="visitSearch" placeholder="Search by LAN Number or Customer Name - e.g. 12345 or Rahul" oninput="filterVisitCases()" style="width:100%;margin-bottom:10px">
+<div id="visitSearchResult" style="margin-bottom:10px"></div>
+<div class="row"><select id="visitCase"><option value="">Select Case for Visit</option></select><input id="visitRemark" placeholder="Visit Remark - What happened?"></div>
+<div class="row"><select id="visitResult"><option>Met Customer</option><option>Not at Home</option><option>Promise to Pay</option><option>Paid Cash</option><option>Dispute</option></select><button class="btn-green" onclick="addVisit()">Add Visit + Auto Location</button></div>
+<p style="font-size:11px;color:#94a3b8">On pressing Visit, your live GPS location will be auto saved. If location is off, visit will not be saved.</p>
+<div id="visitList" style="margin-top:12px"></div></div>
+</div>
+<div id="salary" class="hidden">
+<div class="box"><h3><span id="salaryTitle">Auto Salary - As Per Present / Absent</span> <span class="lock">Owner: All • Agent: Own Only</span></h3>
+<p style="font-size:12px;color:#94a3b8;margin-bottom:10px">Formula: Monthly Salary / 30 * Present Days. Days not marked Present in Attendance will be counted as Absent.</p>
+<div id="salaryList"></div></div>
+</div>
+</div>
+<div id="viewModal" class="modal hidden" onclick="if(event.target.id==='viewModal') closeView()">
+<div class="modalBox">
+<h3 id="viewTitle">Customer Full Details</h3>
+<div id="viewContent"></div>
+<div id="viewActions"></div>
+<button class="btn-blue" style="width:100%;margin-top:12px" onclick="closeView()">Close</button>
+</div>
+</div>
+<script>
+const firebaseConfig = {
+  apiKey: "AIzaSyDThz_LoVGDz1FNUQki1pjC3Tb_D7LITSM",
+  authDomain: "recovery-setup.firebaseapp.com",
+  projectId: "recovery-setup",
+  storageBucket: "recovery-setup.firebasestorage.app",
+  messagingSenderId: "193710172265",
+  appId: "1:193710172265:web:6c613afcbd038538ef9af8",
+  measurementId: "G-DJ4LNNCEE3"
+};
+let db = null;
+try{ firebase.initializeApp(firebaseConfig); db = firebase.firestore(); }catch(e){ console.log(e); }
+let agents=JSON.parse(localStorage.getItem('rec_agents')||'[]');
+let cases=JSON.parse(localStorage.getItem('rec_cases')||'[]');
+let collects=JSON.parse(localStorage.getItem('rec_collects')||'[]');
+let attend=JSON.parse(localStorage.getItem('rec_attend')||'{}');
+let visits=JSON.parse(localStorage.getItem('rec_visits')||'[]');
+let forgotReqs=JSON.parse(localStorage.getItem('rec_forgot')||'[]');
+let target=parseInt(localStorage.getItem('rec_target')||'500000');
+let ownerPin=localStorage.getItem('rec_owner_pin')||'1234';
+let ownerEmail=localStorage.getItem('rec_owner_email')||'';
+let tempAtt={}; let tempTime={};
+let currentRole=localStorage.getItem('rec_role')||'';
+let currentAgent=JSON.parse(localStorage.getItem('rec_current_agent')||'null');
+let currentOtp='';
+let isCloudUpdate=false;
+let selectedCases=new Set();
+function showLoginError(msg){ let el=document.getElementById('loginError'); if(!el) return; el.style.display='block'; el.innerText=msg; }
+function hideLoginError(){ let el=document.getElementById('loginError'); if(el) el.style.display='none'; }
+function saveLocal(){
+  try{
+    localStorage.setItem('rec_agents',JSON.stringify(agents));
+    localStorage.setItem('rec_cases',JSON.stringify(cases));
+    localStorage.setItem('rec_collects',JSON.stringify(collects));
+    localStorage.setItem('rec_attend',JSON.stringify(attend));
+    localStorage.setItem('rec_visits',JSON.stringify(visits));
+    localStorage.setItem('rec_forgot',JSON.stringify(forgotReqs));
+    localStorage.setItem('rec_target',target);
+    localStorage.setItem('rec_owner_pin',ownerPin);
+    localStorage.setItem('rec_owner_email',ownerEmail);
+  }catch(e){}
+}
+function saveAll(){
+  saveLocal();
+  if(db && !isCloudUpdate){ db.collection('agency').doc('mainData').set({agents,cases,collects,attend,visits,forgotReqs,target,ownerPin,ownerEmail,updatedAt:new Date().toISOString()}).catch(e=>console.log(e)); }
+}
+function mergeByKey(oldArr, newArr, keyFn){
+  let map={};
+  (oldArr||[]).forEach(x=>{ map[keyFn(x)]=x; });
+  (newArr||[]).forEach(x=>{ let k=keyFn(x); if(!map[k]) map[k]=x; else { if(x && x.verified) map[k]=x; else if(x && x.otp && !map[k].otp) map[k]=x; else if(JSON.stringify(x).length>JSON.stringify(map[k]).length) map[k]=x; } });
+  return Object.values(map);
+}
+function mergeCloudData(d){
+  if(!d) return;
+  if(Array.isArray(d.agents) && d.agents.length>0){ agents = mergeByKey(agents, d.agents, x=>String((x.email||x.name||'')).toLowerCase()); }
+  if(Array.isArray(d.cases) && d.cases.length>0){ cases = mergeByKey(cases, d.cases, x=>String(x.id)); }
+  if(Array.isArray(d.collects) && d.collects.length>0){ collects = mergeByKey(collects, d.collects, x=>String(x.caseId)+'-'+String(x.date)+'-'+String(x.amt)+'-'+String(x.agent)); }
+  if(Array.isArray(d.visits) && d.visits.length>0){ visits = mergeByKey(visits, d.visits, x=>String(x.caseId)+'-'+String(x.date)+'-'+String(x.time)); }
+  if(Array.isArray(d.forgotReqs) && d.forgotReqs.length>0){ forgotReqs = mergeByKey(forgotReqs, d.forgotReqs, x=>String(x.email)+'-'+String(x.time)); }
+  if(d.attend && Object.keys(d.attend).length>0){ Object.keys(d.attend).forEach(dt=>{ if(!attend[dt]) attend[dt]=d.attend[dt]; else { Object.keys(d.attend[dt]).forEach(n=>{ if(!attend[dt][n]) attend[dt][n]=d.attend[dt][n]; }); } }); }
+  if(d.target) target=d.target;
+  if(d.ownerPin) ownerPin=d.ownerPin;
+  if(d.ownerEmail) ownerEmail=d.ownerEmail;
+  saveLocal();
+}
+function applyCloudData(d){
+  if(!d) return; isCloudUpdate=true;
+  mergeCloudData(d);
+  if(currentAgent && currentAgent.email){ let fresh = agents.find(x=>x.email===currentAgent.email); if(fresh) currentAgent=fresh; }
+  try{ renderAll(); }catch(e){ console.log(e); }
+  isCloudUpdate=false;
+}
+async function fetchFreshFromCloud(){
+  if(!db) return false;
+  try{
+    let doc = await db.collection('agency').doc('mainData').get();
+    if(doc.exists){ applyCloudData(doc.data()); return true; }
+  }catch(e){ console.log(e); }
+  return false;
+}
+async function refreshFromCloud(){
+  let el=document.getElementById('syncStatus'); if(el) el.innerText='Refreshing from Cloud...';
+  let ok=await fetchFreshFromCloud();
+  if(ok){ if(el){ el.innerText='Refreshed - Agents: '+agents.length; el.style.color='#86efac'; } alert('Data refreshed from Cloud. Agents found: '+agents.length+'\nNow try Login / Verify again.'); }
+  else { if(el) el.innerText='Refresh failed - Check internet'; alert('Refresh failed. Please check internet and try again.'); }
+}
+if(db){
+  try{
+    db.collection('agency').doc('mainData').onSnapshot(doc=>{
+      let el=document.getElementById('syncStatus'); if(el){ el.innerText='LIVE Connected - Same data on all phones'; el.style.color='#86efac'; }
+      if(doc.exists){ applyCloudData(doc.data()); }
+      else { let el2=document.getElementById('syncStatus'); if(el2) el2.innerText='LIVE Connected - Save first data'; }
+    }, err=>{ let el=document.getElementById('syncStatus'); if(el){ el.innerText='Offline Mode - Login will still work'; el.style.color='#fbbf24'; } });
+  }catch(e){}
+}
+function setRole(r){hideLoginError();document.getElementById('roleOwner').classList.toggle('active',r==='owner');document.getElementById('roleAgent').classList.toggle('active',r==='agent');document.getElementById('ownerLogin').classList.toggle('hidden',r!=='owner');document.getElementById('agentLogin').classList.toggle('hidden',r!=='agent');}
+function loginOwner(){
+  let p=(document.getElementById('ownerPinInput').value||'').trim();
+  if(!p){ showLoginError('Please enter Owner PIN'); return; }
+  if(p!==String(ownerPin) && p!=='ABHI123'){ showLoginError('Wrong Owner PIN'); return; }
+  hideLoginError(); currentRole='owner';currentAgent=null;localStorage.setItem('rec_role','owner');localStorage.removeItem('rec_current_agent');showApp();
+}
+function showOwnerForgot(){ document.getElementById('ownerForgotBox').classList.toggle('hidden'); }
+function resetOwnerPinViaForgot(){
+  let em=(document.getElementById('ownerForgotEmail').value||'').trim().toLowerCase();
+  let mk=(document.getElementById('ownerForgotMaster').value||'').trim();
+  let np=(document.getElementById('ownerNewPin').value||'').trim();
+  if(!em || !em.includes('@')){ alert('Please enter valid Owner Email'); return; }
+  if(mk!=='ABHI123'){ alert('Wrong Master Key. Owner PIN cannot be changed.'); return; }
+  if(!np || np.length<4){ alert('New PIN must be minimum 4 digits'); return; }
+  if(ownerEmail && ownerEmail.toLowerCase()!==em){ alert('This Email does not match Owner Email on record.'); return; }
+  ownerEmail=em; ownerPin=np; saveAll();
+  document.getElementById('ownerPinInput').value=np;
+  document.getElementById('ownerForgotBox').classList.add('hidden');
+  document.getElementById('ownerForgotEmail').value=''; document.getElementById('ownerForgotMaster').value=''; document.getElementById('ownerNewPin').value='';
+  alert('Owner PIN Changed Successfully. Now login with your new PIN.');
+}
+async function loginAgent(){
+  let email=document.getElementById('agentEmail').value.trim().toLowerCase();let code=document.getElementById('agentCode').value.trim();
+  if(!email || !code){ showLoginError('Please enter Email and Login Code'); return; }
+  showLoginError('Checking with Cloud, please wait...');
+  document.getElementById('loginError').style.display='block'; document.getElementById('loginError').style.background='#1e3a8a';
+  await fetchFreshFromCloud();
+  hideLoginError();
+  let a=agents.find(x=>(x.email||'').toLowerCase()===email);
+  if(!a){ showLoginError('Email not found. Please press Refresh Data from Cloud above, then check if Owner has added this Email: '+email); return; }
+  if(!a.verified){ showLoginError('Please verify first with Gmail OTP. Press yellow button below.'); return; }
+  if(String(a.code)!==String(code)){ showLoginError('Wrong Code. Click Forgot to send request to Owner.'); return; }
+  hideLoginError(); currentRole='agent';currentAgent=a;localStorage.setItem('rec_role','agent');localStorage.setItem('rec_current_agent',JSON.stringify(a));showApp();
+}
+function logout(){localStorage.removeItem('rec_role');localStorage.removeItem('rec_current_agent');currentRole='';currentAgent=null;document.getElementById('loginScreen').classList.remove('hidden');document.getElementById('mainApp').classList.add('hidden');}
+function showVerifyBox(){document.getElementById('verifyBox').classList.toggle('hidden');}
+function generateGmailOtp(){let em=document.getElementById('agEmail').value.trim();if(!em||!em.includes('@')||!em.includes('.')){alert('Please enter Agent Real Gmail first');return;}currentOtp=String(Math.floor(100000+Math.random()*900000));document.getElementById('agOtpShow').value=currentOtp;alert('Gmail OTP Generated: '+currentOtp+'\nSend this OTP to Agent Gmail / WhatsApp. Without this OTP ID will not activate.');}
+function addAgent(){if(currentRole!=='owner'){alert('Only Owner');return;}let n=document.getElementById('agName').value.trim(),p=document.getElementById('agPhone').value.trim(),em=document.getElementById('agEmail').value.trim().toLowerCase(),a=document.getElementById('agArea').value.trim(),sal=parseInt(document.getElementById('agSalaryInput').value||0),tg=parseInt(document.getElementById('agTargetInput').value||0);if(!n||!em||!em.includes('@')){alert('Please enter Name and Real Gmail');return;}if(!currentOtp){alert('Please press Generate Gmail OTP first');return;}if(agents.find(x=>x.email===em)){alert('This Gmail already exists');return;}agents.push({name:n,phone:p,email:em,code:'',area:a,salary:sal,target:tg,otp:currentOtp,verified:false});saveAll();document.getElementById('agName').value='';document.getElementById('agPhone').value='';document.getElementById('agEmail').value='';document.getElementById('agArea').value='';document.getElementById('agSalaryInput').value='';document.getElementById('agTargetInput').value='';document.getElementById('agOtpShow').value='';currentOtp='';renderAll();alert('Agent Added. Now send OTP to agent, he will verify from login page.');}
+async function verifyAgentOtp(){
+  let em=(document.getElementById('verifyEmail').value||'').trim().toLowerCase();
+  if(!em){ em=document.getElementById('agentEmail').value.trim().toLowerCase(); }
+  if(!em){ alert('Please enter your Email in Verify box'); return; }
+  await fetchFreshFromCloud();
+  let otp=document.getElementById('verifyOtp').value.trim();let nc=document.getElementById('setNewCode').value.trim();let a=agents.find(x=>x.email===em);if(!a){alert('Email not found in Cloud: '+em+'\nPlease press Refresh Data from Cloud, then check if Owner has added this exact Email.');return;}if(String(a.otp)!==String(otp)){alert('Wrong OTP. Please take correct OTP from Owner.');return;}if(!nc||nc.length<4){alert('Please create New Code of minimum 4 digits');return;}a.code=nc;a.verified=true;a.otp='';saveAll();alert('Verified Successfully. Now login with your Gmail + New Code.');document.getElementById('verifyBox').classList.add('hidden');
+}
+async function forgotAgentCode(){let em=prompt('Enter your Gmail:');if(!em)return;await fetchFreshFromCloud();let a=agents.find(x=>x.email===em.trim().toLowerCase());if(!a){alert('Email not found in Cloud. Please press Refresh Data from Cloud first.');return;}forgotReqs.push({email:a.email,name:a.name,time:new Date().toLocaleString('en-IN'),status:'Pending',resetCode:''});saveAll();alert('Request sent to Owner. Owner will give you Reset Code. You cannot reset yourself.');renderAll();}
+function ownerGenerateReset(i){let nc=String(Math.floor(1000+Math.random()*9000));forgotReqs[i].resetCode=nc;forgotReqs[i].status='Code Generated';let a=agents.find(x=>x.email===forgotReqs[i].email);if(a){a.code=nc;a.verified=true;}saveAll();renderAll();alert('Reset Code for '+forgotReqs[i].name+': '+nc+'\nSend this Code to Agent. Agent will login with this Code.');}
+function revealCode(i){ if(currentRole!=='owner') return; let a=agents[i]; if(confirm('Show details for '+a.name+'?')){ alert('Name: '+a.name+'\nEmail: '+a.email+'\nPhone: '+a.phone+'\nArea: '+a.area+'\nSalary: '+(a.salary||0)+'\nTarget: '+(a.target||0)+'\nVerified: '+(a.verified?'Yes':'No - OTP Pending')+'\nOTP: '+(a.otp||'Already Verified')+'\nLogin Code: '+(a.code||'Not Set')); } }
+function viewAgentDetails(i){ revealCode(i); }
+function editAgent(i){
+  let a = agents[i];
+  let n = prompt('Enter Name, Mobile, Area separated by comma - e.g. Abhi, 98765, Firozabad', a.name + ', ' + a.phone + ', ' + a.area);
+  if(!n) return;
+  let parts = n.split(',');
+  if(parts[0]) a.name = parts[0].trim();
+  if(parts[1]) a.phone = parts[1].trim();
+  if(parts[2]) a.area = parts[2].trim();
+  let s = prompt('Monthly Salary:', a.salary);
+  if(s) a.salary = parseInt(s) || a.salary;
+  let tg = prompt('Monthly Target for this Agent:', a.target||0);
+  if(tg!==null && tg!=='') a.target = parseInt(tg) || 0;
+  saveAll(); renderAll();
+  alert('Agent Updated');
+}
+function setAgentTarget(i){
+  if(currentRole!=='owner') return;
+  let a=agents[i];
+  let v=prompt('Set Monthly Target for '+a.name+':', a.target||0);
+  if(v===null || v==='') return;
+  a.target=parseInt(v)||0; saveAll(); renderAll();
+  alert('Target Updated for '+a.name+': ₹'+a.target.toLocaleString('en-IN'));
+}
+function deleteAgent(i){
+  if(!confirm('Are you sure to delete ' + agents[i].name + '?')) return;
+  agents.splice(i,1); saveAll(); renderAll();
+}
+function normName(s){ return String(s||'').toLowerCase().trim().replace(/\s+/g,' '); }
+function isSameAgent(a,b){
+  let x=normName(a), y=normName(b);
+  if(!x||!y) return false;
+  if(x===y) return true;
+  let xFirst=x.split(' ')[0], yFirst=y.split(' ')[0];
+  if(xFirst.length>=3 && xFirst===yFirst) return true;
+  if(x.includes(y) || y.includes(x)) return true;
+  return false;
+}
+function isMyCollection(col){
+  if(currentRole!=='agent' || !currentAgent) return true;
+  if(col.agentEmail && String(col.agentEmail).toLowerCase()===(currentAgent.email||'').toLowerCase()) return true;
+  if(isSameAgent(col.agent, currentAgent.name)) return true;
+  return false;
+}
+function getAgentCollects(agentObj){
+  let list=[];
+  let agentName = typeof agentObj==='string' ? agentObj : agentObj.name;
+  let agentEmail = typeof agentObj==='string' ? '' : (agentObj.email||'');
+  collects.forEach(col=>{
+    let match=false;
+    if(col.agentEmail && agentEmail && String(col.agentEmail).toLowerCase()===String(agentEmail).toLowerCase()) match=true;
+    if(col.agentId!==undefined && col.agentId!=='' && typeof agentObj!=='string' && String(col.agentId)===String(agents.indexOf(agentObj))) match=true;
+    if(isSameAgent(col.agent, agentName)) match=true;
+    if(!match){
+      let caseOfCol=null;
+      for(let i=0;i<cases.length;i++){ if(String(cases[i].id)===String(col.caseId)){ caseOfCol=cases[i]; break; } }
+      if(caseOfCol && isSameAgent(caseOfCol.agent, agentName)) match=true;
+    }
+    if(match) list.push({col:col, caseObj: cases.find(c=>String(c.id)===String(col.caseId))||null});
+  });
+  return list;
+}
+function agentCollection(agentObj){
+  let list=getAgentCollects(agentObj);
+  let total=0; list.forEach(x=>{ total+=x.col.amt; });
+  return {total:total, count:list.length, list:list};
+}
+function viewAgentCollection(i){
+  if(currentRole!=='owner') return;
+  let a=agents[i]; if(!a) return;
+  let ac=agentCollection(a);
+  document.getElementById('viewTitle').innerText=a.name+' - Collection Details';
+  let html='';
+  html+='<p><b>Agent:</b> '+a.name+'</p>';
+  html+='<p><b>Total Collection:</b> ₹'+ac.total.toLocaleString('en-IN')+'</p>';
+  html+='<p><b>Total Entries:</b> '+ac.count+'</p>';
+  html+='<p><b>Collection List:</b><br>'+(ac.list.length ? ac.list.map(x=> '₹'+x.col.amt.toLocaleString('en-IN')+' - '+(x.col.customer|| (x.caseObj?x.caseObj.name:''))+' - '+(x.col.date||'')+' - '+(x.col.mode||'')+' - '+(x.col.remark||'')).join('<br>') : 'No collection yet')+'</p>';
+  let myCases=cases.filter(c=>isSameAgent(c.agent, a.name));
+  html+='<p><b>Assigned Cases:</b> '+myCases.length+'<br>'+(myCases.length ? myCases.map(c=> c.name+' - '+c.loan+' - OD ₹'+Number(c.od||c.amt).toLocaleString('en-IN')).join('<br>') : 'No case assigned')+'</p>';
+  document.getElementById('viewContent').innerHTML=html;
+  document.getElementById('viewActions').innerHTML='';
+  document.getElementById('viewModal').classList.remove('hidden');
+}
+function sortCasesAZ(list){ return list.slice().sort((a,b)=>String(a.name||'').toLowerCase().localeCompare(String(b.name||'').toLowerCase())); }
+function buildColCaseOptions(list){
+  return '<option value="">Select Case - A to Z</option>'+sortCasesAZ(list).map(c=>`<option value="${c.id}">${c.name} - OD ₹${((c.od||c.amt)-(c.paid||0)).toLocaleString('en-IN')} Pending - ${c.loan} - Agent: ${c.agent}</option>`).join('');
+}
+function filterCollectionCases(){
+  let q=(document.getElementById('colSearch').value||'').toLowerCase().trim();
+  let box=document.getElementById('colSearchResult');
+  let sel=document.getElementById('colCase');
+  if(!q){ box.innerHTML=''; sel.innerHTML=buildColCaseOptions(cases); return; }
+  let filtered=cases.filter(c=> (c.name||'').toLowerCase().includes(q) || (c.loan||'').toLowerCase().includes(q) || (c.phone||'').toLowerCase().includes(q) || (c.addr||'').toLowerCase().includes(q) || (c.agent||'').toLowerCase().includes(q));
+  sel.innerHTML='<option value="">Select Case - '+filtered.length+' found (A to Z)</option>'+sortCasesAZ(filtered).map(c=>`<option value="${c.id}">${c.name} - OD ₹${((c.od||c.amt)-(c.paid||0)).toLocaleString('en-IN')} Pending - ${c.loan} - Agent: ${c.agent}</option>`).join('');
+  if(filtered.length===0){ box.innerHTML='<p style="color:#fbbf24;font-size:13px">No Customer found with this Name / LAN</p>'; }
+  else { box.innerHTML=filtered.slice(0,5).map(c=>`<div class="item" style="cursor:pointer" onclick="selectCollectionCase('${c.id}')"><div><b>${c.name} - ${c.loan}</b><br><small>${c.phone} • ${c.addr} • Agent: ${c.agent} • OD: ₹${Number(c.od||c.amt).toLocaleString('en-IN')}</small></div><button class="btn-green" style="padding:8px 12px">Select</button></div>`).join(''); }
+}
+function selectCollectionCase(id){
+  document.getElementById('colCase').value=String(id);
+  onColCaseChange();
+  document.getElementById('colSearchResult').innerHTML='<p style="color:#22c55e;font-size:13px">Customer Selected. Now select Agent and enter Amount.</p>';
+  document.getElementById('colAmt').focus();
+}
+function renderCollectList(){
+  let q=(document.getElementById('colListSearch')?document.getElementById('colListSearch').value:'').toLowerCase().trim();
+  let list=collects.slice().reverse().filter(c=>isMyCollection(c));
+  if(q){ list=list.filter(c=> (c.customer||'').toLowerCase().includes(q) || (c.agent||'').toLowerCase().includes(q) || (c.remark||'').toLowerCase().includes(q)); }
+  document.getElementById('collectList').innerHTML=list.slice(0,50).map(c=>`<div class="item"><div><b>₹${c.amt.toLocaleString('en-IN')} - ${c.customer}</b><br><small>${c.date} • Agent: ${c.agent} • ${c.mode} • ${c.remark}</small></div><span class="badge paid">Done</span></div>`).join('')||'<p style="color:#94a3b8">No collection yet</p>';
+}
+function getCurrentCollectionAgent(){
+  if(currentRole==='agent' && currentAgent){
+    let idx=agents.findIndex(a=>(a.email||'').toLowerCase()===(currentAgent.email||'').toLowerCase());
+    if(idx>=0) return {agent:agents[idx], idx:idx};
+    return {agent:currentAgent, idx:-1};
+  }
+  return null;
+}
+function syncColAgentForAgent(){
+  if(currentRole!=='agent' || !currentAgent) return;
+  let sel=document.getElementById('colAgent'); if(!sel) return;
+  let idx=agents.findIndex(a=>(a.email||'').toLowerCase()===(currentAgent.email||'').toLowerCase());
+  if(idx>=0) sel.value=String(idx);
+}
+function clearCollectionForm(){
+  document.getElementById('colCase').value='';
+  document.getElementById('colAgent').value='';
+  document.getElementById('colAmt').value='';
+  document.getElementById('colRemark').value='';
+  document.getElementById('colMode').selectedIndex=0;
+  let cs=document.getElementById('colSearch'); if(cs) cs.value='';
+  let cr=document.getElementById('colSearchResult'); if(cr) cr.innerHTML='';
+  let box=document.getElementById('selectedCustomerBox');
+  if(box){ box.style.display='none'; box.innerHTML=''; }
+  filterCollectionCases();
+  syncColAgentForAgent();
+}
+function quickCollection(id){
+  let c=cases.find(x=>String(x.id)===String(id));
+  if(!c){ alert('Customer not found'); return; }
+  clearCollectionForm();
+  showTab('collect');
+  let cs=document.getElementById('colSearch'); if(cs) cs.value='';
+  document.getElementById('colCase').innerHTML=buildColCaseOptions(cases);
+  document.getElementById('colCase').value=String(c.id);
+  onColCaseChange();
+  let box=document.getElementById('selectedCustomerBox');
+  box.style.display='block';
+  box.innerHTML='<b>Selected Customer:</b> '+c.name+' - LAN: '+(c.loan||'-')+'<br><small>OD: ₹'+Number(c.od||c.amt).toLocaleString('en-IN')+' • POS: ₹'+Number(c.pos||c.amt).toLocaleString('en-IN')+' • EMI: ₹'+Number(c.emi||0).toLocaleString('en-IN')+' • Paid: ₹'+Number(c.paid||0).toLocaleString('en-IN')+' • Balance OD: ₹'+Math.max(0,Number(c.od||c.amt)-Number(c.paid||0)).toLocaleString('en-IN')+'</small><br><small style="color:#fbbf24">Now just select Agent and enter Amount</small>';
+  document.getElementById('colAmt').focus();
+  window.scrollTo(0,0);
+}
+function onColCaseChange(){
+  let cid=document.getElementById('colCase').value;
+  let box=document.getElementById('selectedCustomerBox');
+  if(!cid){ if(box){ box.style.display='none'; box.innerHTML=''; } return; }
+  let c=cases.find(x=>String(x.id)===String(cid));
+  if(!c) return;
+  if(box){
+    box.style.display='block';
+    box.innerHTML='<b>Selected Customer:</b> '+c.name+' - LAN: '+(c.loan||'-')+'<br><small>OD: ₹'+Number(c.od||c.amt).toLocaleString('en-IN')+' • POS: ₹'+Number(c.pos||c.amt).toLocaleString('en-IN')+' • EMI: ₹'+Number(c.emi||0).toLocaleString('en-IN')+' • Paid: ₹'+Number(c.paid||0).toLocaleString('en-IN')+' • Balance OD: ₹'+Math.max(0,Number(c.od||c.amt)-Number(c.paid||0)).toLocaleString('en-IN')+'</small>';
+  }
+  if(currentRole==='agent'){
+    syncColAgentForAgent();
+  } else {
+    let sel=document.getElementById('colAgent');
+    for(let i=0;i<agents.length;i++){
+      if(isSameAgent(c.agent, agents[i].name)){ sel.value=String(i); break; }
+    }
+  }
+}
+function filterVisitCases(){
+  let q=(document.getElementById('visitSearch').value||'').toLowerCase().trim();
+  let box=document.getElementById('visitSearchResult');
+  let sel=document.getElementById('visitCase');
+  if(!q){ box.innerHTML=''; sel.innerHTML='<option value="">Select Case for Visit</option>'+cases.map(c=>`<option value="${c.id}">${c.name} - ${c.loan} - Agent: ${c.agent}</option>`).join(''); return; }
+  let filtered=cases.filter(c=> (c.name||'').toLowerCase().includes(q) || (c.loan||'').toLowerCase().includes(q) || (c.phone||'').toLowerCase().includes(q) || (c.addr||'').toLowerCase().includes(q));
+  sel.innerHTML='<option value="">Select Case for Visit - '+filtered.length+' found</option>'+filtered.map(c=>`<option value="${c.id}">${c.name} - ${c.loan} - Agent: ${c.agent}</option>`).join('');
+  if(filtered.length===0){ box.innerHTML='<p style="color:#fbbf24;font-size:13px">No Customer found with this LAN / Name</p>'; }
+  else { box.innerHTML=filtered.slice(0,5).map(c=>`<div class="item" style="cursor:pointer" onclick="selectVisitCase('${c.id}')"><div><b>${c.name} - ${c.loan}</b><br><small>${c.phone} • ${c.addr} • Agent: ${c.agent} • OD: ₹${Number(c.od||c.amt).toLocaleString('en-IN')}</small></div><button class="btn-green" style="padding:8px 12px">Select</button></div>`).join(''); }
+}
+function selectVisitCase(id){
+  document.getElementById('visitCase').value=String(id);
+  document.getElementById('visitSearchResult').innerHTML='<p style="color:#22c55e;font-size:13px">Customer Selected, now write Remark and add Visit</p>';
+  document.getElementById('visitRemark').focus();
+}
+function onAttDateChange(){ tempAtt={}; tempTime={}; renderAttend(); }
+function exportAttendanceExcel(){
+  if(currentRole!=='owner'){ alert('Only Owner can do this'); return; }
+  let d=document.getElementById('attDate').value||new Date().toISOString().slice(0,10);
+  let month=d.slice(0,7);
+  let dates=Object.keys(attend).filter(x=>x.startsWith(month)).sort();
+  if(dates.length===0){ alert('No attendance found for this month'); return; }
+  let rows=[];
+  rows.push(['Attendance Sheet - '+month,'Smart Recovery Agency']);
+  rows.push(['Agent Name','Email','Area','Date','Status','Time']);
+  dates.forEach(dt=>{
+    agents.forEach(a=>{
+      let st=(attend[dt]&&attend[dt][a.name])||'Absent';
+      rows.push([a.name,a.email||'',a.area||'',dt,st,'']);
+    });
+  });
+  rows.push([]);
+  rows.push(['Summary - '+month]);
+  rows.push(['Agent Name','Present Days','Absent Days','On Field Days','Total Days']);
+  agents.forEach(a=>{
+    let p=0,ab=0,of=0;
+    dates.forEach(dt=>{ let s=attend[dt][a.name]; if(s==='Present'||s==='Late')p++; else if(s==='Absent')ab++; else if(s==='On Field')of++; });
+    rows.push([a.name,p,ab,of,dates.length]);
+  });
+  let ws=XLSX.utils.aoa_to_sheet(rows);
+  let wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Attendance '+month);
+  XLSX.writeFile(wb,'Attendance-'+month+'.xlsx');
+}
+function exportAttendanceAllExcel(){
+  if(currentRole!=='owner'){ alert('Only Owner can do this'); return; }
+  let dates=Object.keys(attend).sort();
+  if(dates.length===0){ alert('No attendance found'); return; }
+  let rows=[]; rows.push(['Full Attendance Sheet','Smart Recovery Agency']);
+  rows.push(['Agent Name','Email','Area','Date','Status']);
+  dates.forEach(dt=>{ agents.forEach(a=>{ rows.push([a.name,a.email||'',a.area||'',dt,(attend[dt]&&attend[dt][a.name])||'Absent']); }); });
+  let ws=XLSX.utils.aoa_to_sheet(rows); let wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Attendance All');
+  XLSX.writeFile(wb,'Attendance-Full.xlsx');
+}
+function exportCollectionExcel(){
+  if(currentRole!=='owner'){ alert('Only Owner can do this'); return; }
+  if(collects.length===0){ alert('No collection found'); return; }
+  let rows=[]; rows.push(['Collection Sheet','Smart Recovery Agency']);
+  rows.push(['Date','Time','Customer Name','LAN Number','Agent Name','Agent Email','Amount','Mode','Remark']);
+  collects.slice().sort((a,b)=>String(a.customer||'').toLowerCase().localeCompare(String(b.customer||'').toLowerCase())).forEach(c=>{
+    rows.push([c.date||'',c.time||'',c.customer||'',(cases.find(x=>String(x.id)===String(c.caseId))||{}).loan||'',c.agent||'',c.agentEmail||'',c.amt,c.mode||'',c.remark||'']);
+  });
+  rows.push([]);
+  rows.push(['Total Collection',collects.reduce((s,c)=>s+c.amt,0)]);
+  let ws=XLSX.utils.aoa_to_sheet(rows); let wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Collection');
+  XLSX.writeFile(wb,'Collection-Full.xlsx');
+}
+function exportCollectionSummaryExcel(){
+  if(currentRole!=='owner'){ alert('Only Owner can do this'); return; }
+  if(collects.length===0){ alert('No collection found'); return; }
+  let rows=[]; rows.push(['Agent Wise Collection Summary','Smart Recovery Agency']);
+  rows.push(['Agent Name','Email','Area','Total Collection','Total Entries','Today Collection','This Month Collection','Target','Target Achieved %']);
+  let today=new Date().toISOString().slice(0,10); let month=today.slice(0,7);
+  agents.forEach(a=>{
+    let ac=agentCollection(a);
+    let todayAmt=ac.list.filter(x=>x.col.date===today).reduce((s,x)=>s+x.col.amt,0);
+    let monthAmt=ac.list.filter(x=>x.col.date && x.col.date.startsWith(month)).reduce((s,x)=>s+x.col.amt,0);
+    let per=(a.target||0)?Math.min(100,Math.round(monthAmt/(a.target||1)*100)):0;
+    rows.push([a.name,a.email||'',a.area||'',ac.total,ac.count,todayAmt,monthAmt,a.target||0,per+'%']);
+  });
+  rows.push([]);
+  rows.push(['Total',collects.reduce((s,c)=>s+c.amt,0)]);
+  let ws=XLSX.utils.aoa_to_sheet(rows); let wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Agent Summary');
+  XLSX.writeFile(wb,'Collection-Agent-Summary.xlsx');
+}
+function resetMonthData(){
+  if(currentRole!=='owner'){ alert('Only Owner can do this'); return; }
+  let pin = prompt('Enter Owner PIN for Month Reset:');
+  if(pin===null || pin===''){ alert('PIN not entered, Reset cancelled.'); return; }
+  if(String(pin).trim()!==String(ownerPin) && String(pin).trim()!=='ABHI123'){ alert('Wrong PIN. Reset not done.'); return; }
+  if(!confirm('Are you sure? All Collection will become 0.\nToday Collection 0, This Month Collection 0, Agent Collection 0.\nCases will NOT be deleted.')) return;
+  if(!confirm('Last Confirm - Have you taken Export Report? Old Collection will not come back after Reset.')) return;
+  collects=[];
+  visits=[];
+  cases.forEach(c=>{ c.paid=0; if(c.status==='Paid') c.status='Pending'; });
+  saveAll(); renderAll();
+  alert('Month Reset Done. All set to 0. New month will start fresh.');
+}
+function showApp(){
+  try{
+    document.getElementById('loginScreen').classList.add('hidden');document.getElementById('mainApp').classList.remove('hidden');
+    let isOwner=currentRole==='owner';
+    document.getElementById('whoIs').innerText=isOwner?'Logged in as OWNER - You can do everything':'Logged in as AGENT - '+(currentAgent?currentAgent.name:'')+' - Can Add Collection + Visit';
+    document.querySelectorAll('.ownerOnly').forEach(e=>{e.style.display=isOwner?'':'none';});
+    if(!isOwner){showTab('dash');}
+    renderAll();
+    syncColAgentForAgent();
+  }catch(e){ alert('Error: '+e.message); }
+}
+function showTab(t){try{['dash','agent','attend','cases','collect','visit','salary'].forEach(x=>{document.getElementById(x).classList.add('hidden');});document.getElementById(t).classList.remove('hidden');['t1','t2','t3','t4','t5','t6','t7'].forEach(id=>document.getElementById(id).classList.remove('active'));document.getElementById('t'+({dash:1,agent:2,attend:3,cases:4,collect:5,visit:6,salary:7}[t])).classList.add('active');renderAll();syncColAgentForAgent();}catch(e){}}
+function addCase(){if(currentRole!=='owner')return;let n=document.getElementById('cName').value.trim(),ph=document.getElementById('cPhone').value.trim(),loan=document.getElementById('cLoan').value.trim(),amt=parseInt(document.getElementById('cAmt').value||0),emi=parseInt(document.getElementById('cEmi').value||0),ag=document.getElementById('cAgent').value,addr=document.getElementById('cAddr').value,st=document.getElementById('cStatus').value;if(!n||!amt){alert('Please enter Customer Name and Amount');return;}cases.push({id:Date.now(),name:n,phone:ph,loan,amt,emi,agent:ag,addr,status:st,paid:0,od:amt,pos:amt});saveAll();document.getElementById('cName').value='';document.getElementById('cPhone').value='';document.getElementById('cLoan').value='';document.getElementById('cAmt').value='';document.getElementById('cEmi').value='';document.getElementById('cAddr').value='';document.getElementById('cAgent').selectedIndex=0;document.getElementById('cStatus').selectedIndex=0;renderAll();alert('Case Added. It will show to everyone.');}
+function deleteCase(id){if(currentRole!=='owner')return;if(!confirm('Delete this case?'))return;cases=cases.filter(c=>c.id!==id);selectedCases.delete(String(id));saveAll();renderAll();}
+function clearAllCases(){if(currentRole!=='owner')return;if(!confirm('Are you sure? All '+cases.length+' Cases will be deleted. This will not come back.'))return;if(!confirm('Last Confirm - Clear All?'))return;cases=[];selectedCases.clear();saveAll();renderAll();alert('All Old Cases Deleted. Now upload new Excel.');}
+function toggleSelectCase(id, checked){ if(checked) selectedCases.add(String(id)); else selectedCases.delete(String(id)); }
+function deleteSelectedCases(){if(currentRole!=='owner')return;if(selectedCases.size===0){alert('Please tick any Case first');return;}if(!confirm('Delete '+selectedCases.size+' Cases?'))return;cases=cases.filter(c=>!selectedCases.has(String(c.id)));selectedCases.clear();saveAll();renderAll();alert('Selected Cases Deleted');}
+function viewCustomer(id){
+  let c = null;
+  for(let i=0;i<cases.length;i++){ if(String(cases[i].id)===String(id)){ c=cases[i]; break; } }
+  if(!c){ alert('Customer not found, please refresh page'); return; }
+  document.getElementById('viewTitle').innerText='Customer Full Details';
+  let od = (c.od || c.od===0) ? c.od : c.amt;
+  let pos = (c.pos || c.pos===0) ? c.pos : c.amt;
+  let emi = c.emi || 0;
+  let paid = c.paid || 0;
+  let balOD = od - paid; if(balOD<0) balOD=0;
+  let collList = [];
+  for(let i=0;i<collects.length;i++){ if(String(collects[i].caseId)===String(c.id)){ if(currentRole==='agent' && !isMyCollection(collects[i])) continue; collList.push('₹'+collects[i].amt.toLocaleString('en-IN')+' - '+collects[i].date+' - '+collects[i].mode+' - Agent: '+(collects[i].agent||'')); } }
+  let visitList = [];
+  for(let i=0;i<visits.length;i++){ if(String(visits[i].caseId)===String(c.id)){ visitList.push(visits[i].date+' - '+visits[i].result+' - '+(visits[i].remark||'')); } }
+  let html = '';
+  html += '<p><b>Customer Name:</b> ' + c.name + '</p>';
+  html += '<p><b>LAN Number:</b> ' + (c.loan||'-') + '</p>';
+  html += '<p><b>Mobile:</b> ' + (c.phone||'-') + '</p>';
+  html += '<p><b>Address:</b> ' + (c.addr||'-') + '</p>';
+  html += '<p><b>Agent / Exe Name:</b> ' + (c.agent||'-') + '</p>';
+  html += '<p><b>Status:</b> ' + c.status + '</p>';
+  html += '<p><b>OD Amount:</b> ₹' + Number(od).toLocaleString('en-IN') + '</p>';
+  html += '<p><b>POS Amount:</b> ₹' + Number(pos).toLocaleString('en-IN') + '</p>';
+  html += '<p><b>EMI Amount:</b> ₹' + Number(emi).toLocaleString('en-IN') + '</p>';
+  html += '<p><b>Total Due (POS):</b> ₹' + Number(c.amt).toLocaleString('en-IN') + '</p>';
+  html += '<p><b>Paid:</b> ₹' + Number(paid).toLocaleString('en-IN') + '</p>';
+  html += '<p><b>OD Balance Remaining:</b> ₹' + Number(balOD).toLocaleString('en-IN') + '</p>';
+  html += '<p><b>Collection History:</b><br>' + (collList.length ? collList.join('<br>') : 'No Collection yet') + '</p>';
+  html += '<p><b>Visit History:</b><br>' + (visitList.length ? visitList.join('<br>') : 'No Visit yet') + '</p>';
+  document.getElementById('viewContent').innerHTML = html;
+  document.getElementById('viewActions').innerHTML='<button class="btn-green" style="width:100%;margin-top:10px" onclick="closeView();quickCollection('+c.id+')">Add Collection for this Customer</button>';
+  document.getElementById('viewModal').classList.remove('hidden');
+}
+function closeView(){ document.getElementById('viewModal').classList.add('hidden'); document.getElementById('viewActions').innerHTML=''; }
+function addCollection(){
+  let cid=document.getElementById('colCase').value;
+  let amt=parseInt(document.getElementById('colAmt').value||0);
+  let mode=document.getElementById('colMode').value;
+  let rem=document.getElementById('colRemark').value;
+  if(!cid||!amt){alert('Please select Case and Amount');return;}
+  let selAgent=null; let agentIdx=-1;
+  if(currentRole==='agent'){
+    let cur=getCurrentCollectionAgent();
+    if(!cur || !cur.agent){ alert('Agent profile not found. Please login again.'); return; }
+    selAgent=cur.agent; agentIdx=cur.idx;
+  } else {
+    let agentSel=document.getElementById('colAgent');
+    agentIdx=agentSel.value;
+    if(agentIdx===''||agentIdx===null||agentIdx===undefined){alert('Please select Agent - Who collected? Without Agent collection will not be added.');return;}
+    selAgent=agents[parseInt(agentIdx)];
+    if(!selAgent){alert('Agent not found, please select again');return;}
+    agentIdx=parseInt(agentIdx);
+  }
+  let c=cases.find(x=>String(x.id)===String(cid)); if(!c)return;
+  collects.push({caseId:cid,customer:c.name,agent:selAgent.name,agentId:agentIdx,agentEmail:selAgent.email,amt,mode,remark:rem,date:new Date().toISOString().slice(0,10),time:new Date().toLocaleTimeString()});
+  c.paid+=amt; if(c.paid>= (c.od||c.amt))c.status='Paid';
+  saveAll(); clearCollectionForm(); renderAll();
+  alert('Collection Saved - ₹'+amt+' - Added to Agent: '+selAgent.name+'. Form cleared, ready for next customer.');
+}
+function setTarget(){if(currentRole!=='owner')return;let v=parseInt(document.getElementById('newTarget').value||0);if(!v){alert('Please enter New Target');return;}target=v;saveAll();renderAll();alert('Target Updated: ₹'+v.toLocaleString('en-IN'));}
+function saveAttend(){if(currentRole!=='owner')return;let d=document.getElementById('attDate').value;if(!d){alert('Please select Date');return;}if(!attend[d])attend[d]={};agents.forEach(a=>{attend[d][a.name]=tempAtt[a.name]||attend[d][a.name]||'Absent';});saveAll();tempAtt={};tempTime={};alert('Attendance Saved for '+d+' - Those not marked Present will be counted as Absent. Old date attendance can also be marked like this.');renderAll();}
+function punchAllPresent(){if(currentRole!=='owner')return;agents.forEach(a=>{tempAtt[a.name]='Present';tempTime[a.name]=new Date().toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'});});renderAttend();}
+function showPresentOnly(){let d=document.getElementById('attDate').value;let list=agents.filter(a=>(tempAtt[a.name]||(attend[d]&&attend[d][a.name]))==='Present');alert('Present - '+d+': '+list.length+'\n'+list.map(a=>a.name).join(', '));}
+function markPresent(name){if(currentRole!=='owner')return;let now=new Date();tempAtt[name]='Present';tempTime[name]=now.toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'});let selDate=document.getElementById('attDate').value;let todayStr=new Date().toISOString().slice(0,10);if(selDate===todayStr && (now.getHours()>10||(now.getHours()===10&&now.getMinutes()>15))){if(confirm(name+' came after 10:15. Mark as Late?'))tempAtt[name]='Late';}renderAttend();}
+function pickVal(row, names){
+  for(let k in row){
+    let clean = k.toString().toLowerCase().trim().replace(/[^a-z0-9]/g,'');
+    for(let n of names){
+      let nclean = n.toLowerCase().replace(/[^a-z0-9]/g,'');
+      if(clean === nclean) return row[k];
+    }
+  }
+  return '';
+}
+function toNum(v){
+  if(v===null||v===undefined||v==='') return 0;
+  let n = parseFloat(String(v).replace(/[^0-9.\-]/g,''));
+  return isNaN(n) ? 0 : n;
+}
+function handleExcel(e){
+  if(currentRole!=='owner') return;
+  let file=e.target.files[0]; if(!file) return;
+  let reader=new FileReader();
+  reader.onload=function(ev){
+    try{
+      let wb=XLSX.read(ev.target.result,{type:'array'});
+      let ws=wb.Sheets[wb.SheetNames[0]];
+      let rows=XLSX.utils.sheet_to_json(ws,{defval:''});
+      let added=0; let skipped=0;
+      rows.forEach((r,idx)=>{
+        let loan = pickVal(r, ['lan number','lan no','lan','loan id','loan no','loan','account no','account number','acc no','agreement no']);
+        let name = pickVal(r, ['name','customer name','customer','client name','borrower','party name']);
+        let od = toNum(pickVal(r, ['od','overdue','over due','od amount','od amt','overdue amount','overdue amt']));
+        let pos = toNum(pickVal(r, ['pos','principal outstanding','principle outstanding','outstanding','total outstanding','balance','total due','due','amount','total amount','pending']));
+        let emi = toNum(pickVal(r, ['emi amount','emi','emi amt','installment','monthly emi']));
+        let addr = pickVal(r, ['add','address','addr','area','location','village','city']);
+        let exe = pickVal(r, ['exe name','exe','executive name','agent','agent name','field executive','fo name','officer']);
+        let phone = pickVal(r, ['mobile','mobile no','phone','contact','phone no','mob']);
+        let status = pickVal(r, ['status']) || 'Pending';
+        let amt = pos > 0 ? pos : od;
+        if(!name || amt<=0){ skipped++; return; }
+        cases.push({id: Date.now()+added+idx, name: String(name).trim(), phone: String(phone||''), loan: String(loan||''), amt: amt, od: od, pos: pos, emi: emi, agent: String(exe||'Select Agent'), addr: String(addr||''), status: String(status||'Pending'), paid: 0});
+        added++;
+      });
+      saveAll(); renderAll();
+      alert(added+' Customers Auto-Filled from Excel' + (skipped>0 ? '\n'+skipped+' rows skipped - Name or POS/OD was empty' : ''));
+      if(added===0) alert('Nothing found. Check - first line should have: lan number, Name, od, pos, emi amount, add, exe name');
+    }catch(err){ alert('Excel format is wrong: '+err.message); }
+  };
+  reader.readAsArrayBuffer(file); e.target.value='';
+}
+function addVisit(){let cid=document.getElementById('visitCase').value;let remark=document.getElementById('visitRemark').value;let result=document.getElementById('visitResult').value;if(!cid){alert('Please select Customer from Search above first');return;}let c=cases.find(x=>String(x.id)===String(cid));if(!c)return;if(!navigator.geolocation){alert('Location is not supported on this phone');return;}navigator.geolocation.getCurrentPosition(pos=>{visits.push({caseId:cid,customer:c.name,agent:currentRole==='agent'?currentAgent.name:c.agent,remark,result,date:new Date().toISOString().slice(0,10),time:new Date().toLocaleTimeString(),lat:pos.coords.latitude,lng:pos.coords.longitude,map:'https://maps.google.com/?q='+pos.coords.latitude+','+pos.coords.longitude});saveAll();document.getElementById('visitRemark').value='';document.getElementById('visitCase').value='';document.getElementById('visitSearch').value='';document.getElementById('visitSearchResult').innerHTML='';renderAll();alert('Visit Saved. Location Auto Saved: '+pos.coords.latitude.toFixed(4)+', '+pos.coords.longitude.toFixed(4));},err=>{alert('Please turn ON Location. Visit will not save without Location. Please allow Location permission.');},{enableHighAccuracy:true,timeout:10000});}
+function renderAll(){
+  try{
+  let today=new Date().toISOString().slice(0,10);let month=today.slice(0,7);
+  let isAgentView=currentRole==='agent' && currentAgent;
+  let visibleCollects=isAgentView?collects.filter(c=>isMyCollection(c)):collects;
+  let tColl=visibleCollects.filter(c=>c.date===today).reduce((s,c)=>s+c.amt,0);
+  let mColl=visibleCollects.filter(c=>c.date.startsWith(month)).reduce((s,c)=>s+c.amt,0);
+  let dueOD=0;
+  if(isAgentView){ dueOD=cases.filter(c=>isSameAgent(c.agent, currentAgent.name)).reduce((s,c)=>s+((c.od!==undefined?c.od:c.amt) - (c.paid||0)),0); }
+  else { dueOD=cases.reduce((s,c)=>s+((c.od!==undefined?c.od:c.amt) - (c.paid||0)),0); }
+  if(dueOD<0) dueOD=0;
+  let teamMcoll=collects.filter(c=>c.date.startsWith(month)).reduce((s,c)=>s+c.amt,0);
+  document.getElementById('todayColl').innerText='₹'+tColl.toLocaleString('en-IN');
+  document.getElementById('monthColl').innerText='₹'+mColl.toLocaleString('en-IN');
+  document.getElementById('totalDue').innerText='₹'+Math.round(dueOD).toLocaleString('en-IN');
+  document.getElementById('totalAgents').innerText=isAgentView?1:agents.length;
+  document.getElementById('todayCollLabel').innerText=isAgentView?'My Today Collection':'Today Collection';
+  document.getElementById('monthCollLabel').innerText=isAgentView?'My This Month Collection':'This Month Collection';
+  document.getElementById('totalDueLabel').innerText=isAgentView?'My Pending Due (OD Only)':'Total Pending Due (OD Only)';
+  document.getElementById('targetVal').innerText=target.toLocaleString('en-IN');
+  document.getElementById('achVal').innerText=teamMcoll.toLocaleString('en-IN');
+  let per=target?Math.min(100,Math.round(teamMcoll/target*100)):0;document.getElementById('targetPer').innerText=per+'%';document.getElementById('targetBar').style.width=per+'%';
+  document.getElementById('today').innerText=new Date().toDateString()+' • '+agents.length+' Agents • '+cases.length+' Cases • '+visits.length+' Visits';
+  if(isAgentView){
+    let me=agents.find(a=>(a.email||'').toLowerCase()===(currentAgent.email||'').toLowerCase());
+    let myTg=me? (me.target||0):0;
+    let myPer=myTg?Math.min(100,Math.round(mColl/myTg*100)):0;
+    let mb=document.getElementById('myTargetBox'); if(mb) mb.classList.remove('hidden');
+    document.getElementById('myTargetVal').innerText=myTg.toLocaleString('en-IN');
+    document.getElementById('myTargetAch').innerText=mColl.toLocaleString('en-IN');
+    document.getElementById('myTargetPer').innerText=myPer+'%';
+    document.getElementById('myTargetBar').style.width=myPer+'%';
+  } else {
+    let mb=document.getElementById('myTargetBox'); if(mb) mb.classList.add('hidden');
+  }
+  let atl=document.getElementById('agentTargetsList');
+  if(atl && currentRole!=='agent'){
+    atl.innerHTML=agents.map((a,i)=>{
+      let ac=agentCollection(a);
+      let monthAmt=ac.list.filter(x=>x.col.date && x.col.date.startsWith(month)).reduce((s,x)=>s+x.col.amt,0);
+      let p=(a.target||0)?Math.min(100,Math.round(monthAmt/(a.target||1)*100)):0;
+      return `<div class="item"><div><b>${a.name}</b><br><small>Target: ₹${(a.target||0).toLocaleString('en-IN')} • Achieved: ₹${monthAmt.toLocaleString('en-IN')} • ${p}%</small><div class="progress"><div style="width:${p}%"></div></div></div><button class="btn-yellow" style="padding:8px 10px" onclick="setAgentTarget(${i})">Set Target</button></div>`;
+    }).join('')||'<p style="color:#94a3b8">No agent yet</p>';
+  }
+  document.getElementById('forgotList').innerHTML=forgotReqs.slice().reverse().map((f,i)=>{let idx=forgotReqs.length-1-i;return `<div class="item"><div><b>${f.name} - ${f.email}</b><br><small>${f.time} • Status: ${f.status} ${f.resetCode?'• Reset Code: '+f.resetCode:''}</small></div><button class="btn-yellow" onclick="ownerGenerateReset(${idx})">Generate Reset Code</button></div>`}).join('')||'<p style="color:#94a3b8">No Forgot Request</p>';
+  if(isAgentView){
+    let me=agents.find(a=>(a.email||'').toLowerCase()===(currentAgent.email||'').toLowerCase());
+    if(me){
+      let ac=agentCollection(me);
+      document.getElementById('agentList').innerHTML=`<div class="item"><div><b>${me.name}</b><br><small>${me.phone} • ${me.email} • ${me.area}<br>Target: ₹${(me.target||0).toLocaleString('en-IN')} • ${me.verified?'Verified':'OTP Pending'}</small><br><small style="color:#fbbf24">Collection: ${ac.count} times • Total: ₹${ac.total.toLocaleString('en-IN')}</small></div><div style="text-align:right"><b style="color:#22c55e">₹${ac.total.toLocaleString('en-IN')}</b><br><small>My Total Collection</small></div></div>`;
+    } else {
+      document.getElementById('agentList').innerHTML='<p style="color:#94a3b8">Profile not found</p>';
+    }
+  } else {
+    document.getElementById('agentList').innerHTML=agents.map((a,i)=>{
+      let ac = agentCollection(a);
+      return `<div class="item"><div><b>${a.name}</b><br><small>${a.phone} • ${a.email} • ${a.area}<br>Salary: ₹${a.salary||0} • Target: ₹${(a.target||0).toLocaleString('en-IN')} • ${a.verified?'Verified':'OTP Pending - OTP: '+(a.otp||'')}</small><br><small style="color:#fbbf24">Collection: ${ac.count} times • Total: ₹${ac.total.toLocaleString('en-IN')}</small><br><button class="btn-blue" style="padding:6px 10px;margin-top:6px" onclick="viewAgentCollection(${i})">View Collection</button><button class="btn-gray" style="padding:6px 10px;margin-top:6px" onclick="revealCode(${i})">View Details / Password</button><button class="btn-yellow" style="padding:6px 10px;margin-top:6px" onclick="editAgent(${i})">Edit</button><button class="btn-red" style="padding:6px 10px;margin-top:6px" onclick="deleteAgent(${i})">Delete</button><button class="btn-yellow" style="padding:6px 10px;margin-top:6px" onclick="setAgentTarget(${i})">Set Target</button></div><div style="text-align:right"><b style="color:#22c55e">₹${ac.total.toLocaleString('en-IN')}</b><br><small>Total Collection</small><br><small>${ac.count} Collections</small></div></div>`
+    }).join('')||'<p style="color:#94a3b8">No agent yet</p>';
+  }
+  renderAttend();renderSalary();
+  let prevColCase=document.getElementById('colCase').value;
+  let prevColAgent=document.getElementById('colAgent').value;
+  let colSearchVal=document.getElementById('colSearch')?document.getElementById('colSearch').value:'';
+  document.getElementById('cAgent').innerHTML='<option>Select Agent</option>'+agents.map(a=>`<option>${a.name}</option>`).join('');
+  if(colSearchVal && colSearchVal.trim()){
+    filterCollectionCases();
+  } else {
+    document.getElementById('colCase').innerHTML=buildColCaseOptions(cases);
+  }
+  if(isAgentView){
+    let idx=agents.findIndex(a=>(a.email||'').toLowerCase()===(currentAgent.email||'').toLowerCase());
+    if(idx>=0){ document.getElementById('colAgent').innerHTML=`<option value="${idx}">${currentAgent.name} - You</option>`; }
+    else { document.getElementById('colAgent').innerHTML='<option value="">Select Agent</option>'; }
+  } else {
+    document.getElementById('colAgent').innerHTML='<option value="">Select Agent - Who Collected?</option>'+agents.map((a,i)=>`<option value="${i}">${a.name} - ${a.email}</option>`).join('');
+  }
+  if(prevColCase) document.getElementById('colCase').value=prevColCase;
+  if(isAgentView){ syncColAgentForAgent(); } else if(prevColAgent!=='') document.getElementById('colAgent').value=prevColAgent;
+  let prevVisit=document.getElementById('visitCase').value;
+  document.getElementById('visitCase').innerHTML='<option value="">Select Case for Visit</option>'+cases.map(c=>`<option value="${c.id}">${c.name} - ${c.loan} - Agent: ${c.agent}</option>`).join('');
+  if(prevVisit) document.getElementById('visitCase').value=prevVisit;
+  renderCases();
+  renderCollectList();
+  document.getElementById('visitList').innerHTML=visits.slice().reverse().map(v=>`<div class="item"><div><b>${v.customer} - ${v.result}</b><br><small>${v.date} ${v.time} • Agent: ${v.agent} • ${v.remark}<br>Location: ${v.lat.toFixed(5)}, ${v.lng.toFixed(5)}</small><br><a href="${v.map}" target="_blank"><button class="btn-blue" style="padding:6px 10px;margin-top:4px">Open Map</button></a></div></div>`).join('')||'<p style="color:#94a3b8">No visit yet</p>';
+  if(isAgentView){
+    document.getElementById('topAgentsTitle').innerText='My Today Collection';
+    document.getElementById('todayActivityTitle').innerText='My Today Activity';
+    let myToday=visibleCollects.filter(c=>c.date===today).reduce((s,c)=>s+c.amt,0);
+    document.getElementById('topAgents').innerHTML=`<div class="item"><b>${currentAgent.name}</b><b style="color:#22c55e">₹${myToday.toLocaleString('en-IN')}</b></div>`;
+    document.getElementById('todayActivity').innerHTML=visibleCollects.filter(c=>c.date===today).slice().reverse().map(c=>`<div class="item"><div><b>${c.customer}</b><br><small>You collected • ${c.time}</small></div><b>₹${c.amt.toLocaleString('en-IN')}</b></div>`).join('')||'<p style="color:#94a3b8">No activity today</p>';
+  } else {
+    document.getElementById('topAgentsTitle').innerText="Today's Top Agents";
+    document.getElementById('todayActivityTitle').innerText="Today's Activity";
+    let map={};collects.forEach(c=>{if(c.date===today)map[c.agent]=(map[c.agent]||0)+c.amt;});
+    document.getElementById('topAgents').innerHTML=Object.entries(map).sort((a,b)=>b[1]-a[1]).map(([n,amt])=>`<div class="item"><b>${n}</b><b style="color:#22c55e">₹${amt.toLocaleString('en-IN')}</b></div>`).join('')||'<p style="color:#94a3b8">No collection today</p>';
+    document.getElementById('todayActivity').innerHTML=collects.filter(c=>c.date===today).slice().reverse().map(c=>`<div class="item"><div><b>${c.customer}</b><br><small>${c.agent} collected • ${c.time}</small></div><b>₹${c.amt.toLocaleString('en-IN')}</b></div>`).join('')||'<p style="color:#94a3b8">No activity today</p>';
+  }
+  }catch(e){ console.log(e); }
+}
+function renderAttend(){let d=document.getElementById('attDate').value||new Date().toISOString().slice(0,10);document.getElementById('attDate').value=d;let list=document.getElementById('attendList');let pc=0,ac=0,fc=0;if(currentRole==='agent'&&currentAgent){let cur=attend[d]&&attend[d][currentAgent.name]||'Not Marked - Owner will mark';list.innerHTML=`<div class="item"><div><b>${currentAgent.name}</b><br><small>${currentAgent.area} • Date ${d}: ${cur}</small></div><b style="color:#22c55e">${cur}</b></div><p style="font-size:12px;color:#fbbf24">Agent cannot mark Present by himself. Only Owner can mark, for old date also.</p>`;document.getElementById('presentSummary').innerHTML='';return;}list.innerHTML=agents.map(a=>{let cur=tempAtt[a.name]||(attend[d]&&attend[d][a.name])||'';let tm=tempTime[a.name]||'';if(cur==='Present')pc++;if(cur==='Absent')ac++;if(cur==='On Field')fc++;return `<div class="item"><div><b>${a.name}</b><br><small>${a.area} ${tm?'• '+tm:''}<br><small style="color:#94a3b8">Date: ${d} • Saved: ${(attend[d]&&attend[d][a.name])||'Not Saved'}</small></small></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="${cur==='Present'?'btn-green':'btn-gray'}" onclick="markPresent('${a.name}')">Present</button><button class="${cur==='Absent'?'btn-red':'btn-gray'}" onclick="tempAtt['${a.name}']='Absent';renderAttend()">Absent</button><button class="${cur==='On Field'?'btn-blue':'btn-gray'}" onclick="tempAtt['${a.name}']='On Field';tempTime['${a.name}']=new Date().toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'});renderAttend()">On Field</button></div></div>`}).join('')||'Add Agent first';document.getElementById('presentSummary').innerHTML=`<p style="font-size:13px">Date: ${d} • Present: <b style="color:#22c55e">${pc}</b> • Absent: <b style="color:#ef4444">${ac}</b> • On Field: <b style="color:#60a5fa">${fc}</b></p>`;}
+function renderSalary(){
+  let month=new Date().toISOString().slice(0,7);
+  let listToShow = agents;
+  let titleEl=document.getElementById('salaryTitle');
+  if(currentRole==='agent' && currentAgent){
+    listToShow = agents.filter(a=> (a.email||'').toLowerCase()===(currentAgent.email||'').toLowerCase());
+    if(titleEl) titleEl.innerText='My Salary - Only Mine';
+  } else {
+    if(titleEl) titleEl.innerText='Auto Salary - As Per Present / Absent';
+  }
+  let html=listToShow.map(a=>{let present=0,absent=0;Object.keys(attend).forEach(d=>{if(d.startsWith(month)){let s=attend[d][a.name];if(s==='Present'||s==='Late'||s==='On Field')present++;else if(s==='Absent')absent++;}});let perDay=(a.salary||0)/30;let payable=Math.round(perDay*present);return `<div class="item"><div><b>${a.name}</b><br><small>Monthly: ₹${(a.salary||0).toLocaleString('en-IN')} • Per Day: ₹${Math.round(perDay)}<br>Present: ${present} • Absent: ${absent} • Not Logged In = Absent</small></div><div style="text-align:right"><b style="color:#22c55e">Salary: ₹${payable.toLocaleString('en-IN')}</b><br><small>Auto Generated</small></div></div>`}).join('');
+  document.getElementById('salaryList').innerHTML=html||'<p style="color:#94a3b8">Please add Agent first</p>';
+}
+function renderCases(){
+  let q=(document.getElementById('caseSearch').value||'').toLowerCase().trim();
+  let list=document.getElementById('caseList');
+  let isOwner=currentRole==='owner';
+  let filtered = cases.filter(c=>{
+    if(!q) return true;
+    return (c.name||'').toLowerCase().includes(q) || (c.loan||'').toLowerCase().includes(q) || (c.agent||'').toLowerCase().includes(q) || (c.phone||'').toLowerCase().includes(q) || (c.addr||'').toLowerCase().includes(q);
+  });
+  list.innerHTML=filtered.map(c=>{
+    let od = c.od!==undefined ? c.od : c.amt;
+    let balOD = Math.max(0, od - (c.paid||0));
+    let cls=c.status==='Paid'?'paid':c.status==='Promise to Pay'?'ptp':c.status==='Pending'?'pending':'visit';
+    let visitBtn=currentRole==='agent'?`<button class="btn-yellow" style="padding:8px 10px" onclick="document.getElementById('visitCase').value='${c.id}';showTab('visit')">Add Visit</button>`:''; 
+    let delBtn=isOwner?`<button class="btn-red" style="padding:8px 10px" onclick="deleteCase(${c.id})">Delete</button>`:''; 
+    let checked = selectedCases.has(String(c.id)) ? 'checked' : '';
+    let checkBox = isOwner ? `<input type="checkbox" ${checked} onchange="toggleSelectCase(${c.id}, this.checked)" style="flex:none;width:20px;height:20px;accent-color:#ef4444">` : '';
+    let collBtn=`<button class="btn-green" onclick="quickCollection(${c.id})">Add Collection</button>`;
+    return `<div class="item"><div style="display:flex;gap:8px;align-items:flex-start">${checkBox}<div><b>${c.name} - ${c.loan}</b><br><small>${c.phone} • ${c.addr} • Agent: ${c.agent}<br>OD: ₹${Number(od).toLocaleString('en-IN')} • POS: ₹${Number(c.pos||c.amt).toLocaleString('en-IN')} • EMI: ₹${Number(c.emi||0).toLocaleString('en-IN')}<br>Paid: ₹${(c.paid||0).toLocaleString('en-IN')} • <b style="color:#ef4444">OD Balance: ₹${balOD.toLocaleString('en-IN')}</b></small><br><span class="badge ${cls}">${c.status}</span></div></div><div style="display:flex;flex-direction:column;gap:6px">${collBtn}<button class="btn-blue" onclick="viewCustomer(${c.id})">View Details</button><a href="tel:${c.phone}"><button class="btn-blue">Call</button></a>${visitBtn}${delBtn}</div></div>`
+  }).join('')||'<p style="color:#94a3b8">No case yet - Add from Excel or Owner will add</p>';
+}
+function exportAll(){if(currentRole!=='owner'){alert('Only Owner');return;}let csv='Customer,LAN,Agent,OD,POS,EMI,Paid,OD Balance,Status,Date,Collection,Mode\n';cases.forEach(c=>{csv+=`${c.name},${c.loan},${c.agent},${c.od||c.amt},${c.pos||c.amt},${c.emi||0},${c.paid},${(c.od||c.amt)-(c.paid||0)},${c.status},,\n`;});collects.forEach(c=>{csv+=`${c.customer},,${c.agent},,,, ,Collection,${c.date},${c.amt},${c.mode}\n`;});let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='recovery-report.csv';a.click();}
+function exportBackup(){let data={agents,cases,collects,attend,visits,forgotReqs,target,ownerPin,ownerEmail};let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));a.download='recovery-backup.json';a.click();alert('Backup downloaded. Import it on other phone to get same data there.');}
+function importBackup(e){let f=e.target.files[0];if(!f)return;let r=new FileReader();r.onload=function(){try{let d=JSON.parse(r.result);agents=d.agents||agents;cases=d.cases||cases;collects=d.collects||collects;attend=d.attend||attend;visits=d.visits||visits;forgotReqs=d.forgotReqs||forgotReqs;target=d.target||target;ownerPin=d.ownerPin||ownerPin;ownerEmail=d.ownerEmail||ownerEmail;saveAll();renderAll();alert('Sync Done. Now same data will show to everyone');}catch(err){alert('Wrong Backup file');}};r.readAsText(f);}
+try{ document.getElementById('attDate').value=new Date().toISOString().slice(0,10); }catch(e){}
+if(currentRole){ try{ showApp(); }catch(e){} }else{ try{ renderAll(); }catch(e){} }
+</script>
+</body>
+</html>
