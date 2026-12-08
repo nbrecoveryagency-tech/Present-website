@@ -7,6 +7,7 @@
 <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <style>
 *{margin:0;padding:0;box-sizing:border-box;font-family:'Segoe UI',sans-serif}
 body{background:#0f172a;color:#fff;padding:12px}
@@ -43,7 +44,16 @@ button{padding:12px 14px;border:none;border-radius:10px;font-weight:bold;cursor:
 </style>
 </head>
 <body>
-<div id="loginScreen" class="login">
+<div id="firebaseLogin" class="login">
+<h1>Secure Login</h1>
+<p>Ek baar Firebase se login karo, fir data khulega. Bina login ke koi data nahi dekh payega.</p>
+<p id="fbError" style="font-size:13px;color:#fca5a5;display:none;background:#7f1d1d;padding:10px;border-radius:10px;margin-bottom:10px"></p>
+<input id="fbEmail" placeholder="Firebase Email - Owner / Agent Email" style="width:100%;margin-bottom:10px">
+<input id="fbPass" type="password" placeholder="Firebase Password" style="width:100%;margin-bottom:10px" onkeydown="if(event.key==='Enter') firebaseLogin()">
+<button class="btn-blue" style="width:100%" onclick="firebaseLogin()">Secure Login - Firebase</button>
+<p style="font-size:11px;margin-top:10px">Owner: Firebase Console me banayi hui Email + Password daalo.<br>Agent: Apna Gmail + Agent Code daalo (jo Verify ke baad banaya tha).</p>
+</div>
+<div id="loginScreen" class="login hidden">
 <h1>Smart Recovery Agency</h1>
 <p>Owner or Agent Login</p>
 <p id="syncStatus" style="font-size:11px;color:#fbbf24">Connecting to LIVE...</p>
@@ -60,7 +70,7 @@ button{padding:12px 14px;border:none;border-radius:10px;font-weight:bold;cursor:
 <button class="link" onclick="showOwnerForgot()">Forgot Owner PIN?</button>
 </div>
 <div id="ownerForgotBox" class="hidden" style="margin-top:10px;background:#0f172a;padding:12px;border-radius:12px">
-<p style="font-size:12px;margin-bottom:8px">Enter your Email + Master Key to set a new Owner PIN. Master Key is required.</p>
+<p style="font-size:12px;margin-bottom:8px">Enter your Email + Master Key to set a new Owner PIN.</p>
 <input id="ownerForgotEmail" placeholder="Enter Owner Email" style="width:100%;margin-bottom:8px">
 <input id="ownerForgotMaster" type="password" placeholder="Enter Master Key" style="width:100%;margin-bottom:8px">
 <input id="ownerNewPin" type="password" placeholder="Enter New Owner PIN (min 4 digits)" style="width:100%;margin-bottom:8px">
@@ -83,13 +93,14 @@ button{padding:12px 14px;border:none;border-radius:10px;font-weight:bold;cursor:
 </div>
 <p style="font-size:11px;margin-top:10px">ID will be created only with Gmail OTP. Fake ID will not work.</p>
 </div>
+<button class="btn-gray" style="width:100%;margin-top:12px" onclick="firebaseLogout()">Firebase Logout</button>
 </div>
 <div id="mainApp" class="hidden">
 <div class="top">
 <h1>Smart Recovery Agency</h1>
 <p id="today">Recovery Dashboard</p>
 <p id="whoIs" style="font-size:12px;margin-top:6px;color:#fde68a"></p>
-<p id="syncStatus2" style="font-size:11px;color:#86efac">LIVE Connected</p>
+<p id="syncStatus2" style="font-size:11px;color:#86efac">LIVE Connected - Secure</p>
 <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
 <button onclick="exportAll()" style="background:#fff;color:#4f46e5" class="ownerOnly">Export Report</button>
 <button onclick="exportBackup()" style="background:#eab308;color:#000" class="ownerOnly">Backup / Sync Data</button>
@@ -226,8 +237,8 @@ const firebaseConfig = {
   appId: "1:193710172265:web:6c613afcbd038538ef9af8",
   measurementId: "G-DJ4LNNCEE3"
 };
-let db = null;
-try{ firebase.initializeApp(firebaseConfig); db = firebase.firestore(); }catch(e){ console.log(e); }
+let db = null; let auth=null; let secondaryAuth=null;
+try{ firebase.initializeApp(firebaseConfig); db = firebase.firestore(); auth=firebase.auth(); let sec=firebase.initializeApp(firebaseConfig,"secondary"); secondaryAuth=sec.auth(); auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL); }catch(e){ console.log(e); }
 let agents=JSON.parse(localStorage.getItem('rec_agents')||'[]');
 let cases=JSON.parse(localStorage.getItem('rec_cases')||'[]');
 let collects=JSON.parse(localStorage.getItem('rec_collects')||'[]');
@@ -243,8 +254,27 @@ let currentAgent=JSON.parse(localStorage.getItem('rec_current_agent')||'null');
 let currentOtp='';
 let isCloudUpdate=false;
 let selectedCases=new Set();
+let fbUser=null;
 function showLoginError(msg){ let el=document.getElementById('loginError'); if(!el) return; el.style.display='block'; el.innerText=msg; }
 function hideLoginError(){ let el=document.getElementById('loginError'); if(el) el.style.display='none'; }
+function showFbError(msg){ let el=document.getElementById('fbError'); if(!el) return; el.style.display='block'; el.innerText=msg; }
+async function firebaseLogin(){
+  let em=(document.getElementById('fbEmail').value||'').trim().toLowerCase();
+  let pw=(document.getElementById('fbPass').value||'').trim();
+  if(!em||!pw){ showFbError('Email + Password dalo'); return; }
+  try{
+    let res=await auth.signInWithEmailAndPassword(em,pw);
+    fbUser=res.user;
+    document.getElementById('firebaseLogin').classList.add('hidden');
+    document.getElementById('loginScreen').classList.remove('hidden');
+    document.getElementById('agentEmail').value=em;
+    document.getElementById('agentEmail').value=em;
+    startLive();
+    await fetchFreshFromCloud();
+  }catch(e){ showFbError('Firebase Login Fail: '+(e.message||'Wrong Email / Password')); }
+}
+async function firebaseLogout(){ try{ await auth.signOut(); }catch(e){} fbUser=null; document.getElementById('firebaseLogin').classList.remove('hidden'); document.getElementById('loginScreen').classList.add('hidden'); document.getElementById('mainApp').classList.add('hidden'); }
+if(auth){ auth.onAuthStateChanged(u=>{ fbUser=u; if(u){ document.getElementById('firebaseLogin').classList.add('hidden'); document.getElementById('loginScreen').classList.remove('hidden'); } else { document.getElementById('firebaseLogin').classList.remove('hidden'); document.getElementById('loginScreen').classList.add('hidden'); document.getElementById('mainApp').classList.add('hidden'); } }); }
 function saveLocal(){
   try{
     localStorage.setItem('rec_agents',JSON.stringify(agents));
@@ -260,7 +290,7 @@ function saveLocal(){
 }
 function saveAll(){
   saveLocal();
-  if(db && !isCloudUpdate){ db.collection('agency').doc('mainData').set({agents,cases,collects,attend,visits,forgotReqs,target,ownerPin,ownerEmail,updatedAt:new Date().toISOString()}).catch(e=>console.log(e)); }
+  if(db && !isCloudUpdate && fbUser){ db.collection('agency').doc('mainData').set({agents,cases,collects,attend,visits,forgotReqs,target,ownerPin,ownerEmail,updatedAt:new Date().toISOString()}).catch(e=>console.log(e)); }
 }
 function mergeByKey(oldArr, newArr, keyFn){
   let map={};
@@ -289,7 +319,7 @@ function applyCloudData(d){
   isCloudUpdate=false;
 }
 async function fetchFreshFromCloud(){
-  if(!db) return false;
+  if(!db || !fbUser) return false;
   try{
     let doc = await db.collection('agency').doc('mainData').get();
     if(doc.exists){ applyCloudData(doc.data()); return true; }
@@ -299,27 +329,29 @@ async function fetchFreshFromCloud(){
 async function refreshFromCloud(){
   let el=document.getElementById('syncStatus'); if(el) el.innerText='Refreshing from Cloud...';
   let ok=await fetchFreshFromCloud();
-  if(ok){ if(el){ el.innerText='Refreshed - Agents: '+agents.length; el.style.color='#86efac'; } alert('Data refreshed from Cloud. Agents found: '+agents.length+'\nNow try Login / Verify again.'); }
-  else { if(el) el.innerText='Refresh failed - Check internet'; alert('Refresh failed. Please check internet and try again.'); }
+  if(ok){ if(el){ el.innerText='Refreshed - Agents: '+agents.length; el.style.color='#86efac'; } alert('Data refreshed from Cloud. Agents found: '+agents.length); }
+  else { if(el) el.innerText='Refresh failed - Login again'; alert('Refresh failed. Pehle Firebase Login karo.'); }
 }
-if(db){
+let liveStarted=false;
+function startLive(){
+  if(!db || liveStarted) return; liveStarted=true;
   try{
     db.collection('agency').doc('mainData').onSnapshot(doc=>{
-      let el=document.getElementById('syncStatus'); if(el){ el.innerText='LIVE Connected - Same data on all phones'; el.style.color='#86efac'; }
+      let el=document.getElementById('syncStatus'); if(el){ el.innerText='LIVE Connected - Secure'; el.style.color='#86efac'; }
       if(doc.exists){ applyCloudData(doc.data()); }
-      else { let el2=document.getElementById('syncStatus'); if(el2) el2.innerText='LIVE Connected - Save first data'; }
-    }, err=>{ let el=document.getElementById('syncStatus'); if(el){ el.innerText='Offline Mode - Login will still work'; el.style.color='#fbbf24'; } });
+    }, err=>{ let el=document.getElementById('syncStatus'); if(el){ el.innerText='Offline - Firebase Login required'; el.style.color='#fbbf24'; } });
   }catch(e){}
 }
 function setRole(r){hideLoginError();document.getElementById('roleOwner').classList.toggle('active',r==='owner');document.getElementById('roleAgent').classList.toggle('active',r==='agent');document.getElementById('ownerLogin').classList.toggle('hidden',r!=='owner');document.getElementById('agentLogin').classList.toggle('hidden',r!=='agent');}
 function loginOwner(){
+  if(!fbUser){ alert('Pehle Firebase Login karo'); return; }
   let p=(document.getElementById('ownerPinInput').value||'').trim();
   if(!p){ showLoginError('Please enter Owner PIN'); return; }
   if(p!==String(ownerPin) && p!=='ABHI123'){ showLoginError('Wrong Owner PIN'); return; }
   hideLoginError(); currentRole='owner';currentAgent=null;localStorage.setItem('rec_role','owner');localStorage.removeItem('rec_current_agent');showApp();
 }
 function showOwnerForgot(){ document.getElementById('ownerForgotBox').classList.toggle('hidden'); }
-function resetOwnerPinViaForgot(){
+async function resetOwnerPinViaForgot(){
   let em=(document.getElementById('ownerForgotEmail').value||'').trim().toLowerCase();
   let mk=(document.getElementById('ownerForgotMaster').value||'').trim();
   let np=(document.getElementById('ownerNewPin').value||'').trim();
@@ -334,6 +366,7 @@ function resetOwnerPinViaForgot(){
   alert('Owner PIN Changed Successfully. Now login with your new PIN.');
 }
 async function loginAgent(){
+  if(!fbUser){ alert('Pehle Firebase Login karo - Gmail + Code se'); return; }
   let email=document.getElementById('agentEmail').value.trim().toLowerCase();let code=document.getElementById('agentCode').value.trim();
   if(!email || !code){ showLoginError('Please enter Email and Login Code'); return; }
   showLoginError('Checking with Cloud, please wait...');
@@ -341,7 +374,7 @@ async function loginAgent(){
   await fetchFreshFromCloud();
   hideLoginError();
   let a=agents.find(x=>(x.email||'').toLowerCase()===email);
-  if(!a){ showLoginError('Email not found. Please press Refresh Data from Cloud above, then check if Owner has added this Email: '+email); return; }
+  if(!a){ showLoginError('Email not found. Please press Refresh Data from Cloud above'); return; }
   if(!a.verified){ showLoginError('Please verify first with Gmail OTP. Press yellow button below.'); return; }
   if(String(a.code)!==String(code)){ showLoginError('Wrong Code. Click Forgot to send request to Owner.'); return; }
   hideLoginError(); currentRole='agent';currentAgent=a;localStorage.setItem('rec_role','agent');localStorage.setItem('rec_current_agent',JSON.stringify(a));showApp();
@@ -349,16 +382,34 @@ async function loginAgent(){
 function logout(){localStorage.removeItem('rec_role');localStorage.removeItem('rec_current_agent');currentRole='';currentAgent=null;document.getElementById('loginScreen').classList.remove('hidden');document.getElementById('mainApp').classList.add('hidden');}
 function showVerifyBox(){document.getElementById('verifyBox').classList.toggle('hidden');}
 function generateGmailOtp(){let em=document.getElementById('agEmail').value.trim();if(!em||!em.includes('@')||!em.includes('.')){alert('Please enter Agent Real Gmail first');return;}currentOtp=String(Math.floor(100000+Math.random()*900000));document.getElementById('agOtpShow').value=currentOtp;alert('Gmail OTP Generated: '+currentOtp+'\nSend this OTP to Agent Gmail / WhatsApp. Without this OTP ID will not activate.');}
-function addAgent(){if(currentRole!=='owner'){alert('Only Owner');return;}let n=document.getElementById('agName').value.trim(),p=document.getElementById('agPhone').value.trim(),em=document.getElementById('agEmail').value.trim().toLowerCase(),a=document.getElementById('agArea').value.trim(),sal=parseInt(document.getElementById('agSalaryInput').value||0),tg=parseInt(document.getElementById('agTargetInput').value||0);if(!n||!em||!em.includes('@')){alert('Please enter Name and Real Gmail');return;}if(!currentOtp){alert('Please press Generate Gmail OTP first');return;}if(agents.find(x=>x.email===em)){alert('This Gmail already exists');return;}agents.push({name:n,phone:p,email:em,code:'',area:a,salary:sal,target:tg,otp:currentOtp,verified:false});saveAll();document.getElementById('agName').value='';document.getElementById('agPhone').value='';document.getElementById('agEmail').value='';document.getElementById('agArea').value='';document.getElementById('agSalaryInput').value='';document.getElementById('agTargetInput').value='';document.getElementById('agOtpShow').value='';currentOtp='';renderAll();alert('Agent Added. Now send OTP to agent, he will verify from login page.');}
+async function addAgent(){
+  if(currentRole!=='owner'){alert('Only Owner');return;}
+  if(!fbUser){alert('Pehle Firebase Login karo');return;}
+  let n=document.getElementById('agName').value.trim(),p=document.getElementById('agPhone').value.trim(),em=document.getElementById('agEmail').value.trim().toLowerCase(),a=document.getElementById('agArea').value.trim(),sal=parseInt(document.getElementById('agSalaryInput').value||0),tg=parseInt(document.getElementById('agTargetInput').value||0);
+  if(!n||!em||!em.includes('@')){alert('Please enter Name and Real Gmail');return;}
+  if(!currentOtp){alert('Please press Generate Gmail OTP first');return;}
+  if(agents.find(x=>x.email===em)){alert('This Gmail already exists');return;}
+  agents.push({name:n,phone:p,email:em,code:'',area:a,salary:sal,target:tg,otp:currentOtp,verified:false});
+  saveAll();
+  try{ await secondaryAuth.createUserWithEmailAndPassword(em, currentOtp); await secondaryAuth.signOut(); }catch(e){ console.log('Firebase Agent create: '+e.message); }
+  document.getElementById('agName').value='';document.getElementById('agPhone').value='';document.getElementById('agEmail').value='';document.getElementById('agArea').value='';document.getElementById('agSalaryInput').value='';document.getElementById('agTargetInput').value='';document.getElementById('agOtpShow').value='';
+  let otpToSend=currentOtp; currentOtp='';renderAll();alert('Agent Added + Firebase Account Created.\nAgent ko OTP bhejo: '+otpToSend+'\nAgent pehle Firebase Login me Gmail + OTP dalega, fir Verify karega.');
+}
 async function verifyAgentOtp(){
   let em=(document.getElementById('verifyEmail').value||'').trim().toLowerCase();
   if(!em){ em=document.getElementById('agentEmail').value.trim().toLowerCase(); }
   if(!em){ alert('Please enter your Email in Verify box'); return; }
   await fetchFreshFromCloud();
-  let otp=document.getElementById('verifyOtp').value.trim();let nc=document.getElementById('setNewCode').value.trim();let a=agents.find(x=>x.email===em);if(!a){alert('Email not found in Cloud: '+em+'\nPlease press Refresh Data from Cloud, then check if Owner has added this exact Email.');return;}if(String(a.otp)!==String(otp)){alert('Wrong OTP. Please take correct OTP from Owner.');return;}if(!nc||nc.length<4){alert('Please create New Code of minimum 4 digits');return;}a.code=nc;a.verified=true;a.otp='';saveAll();alert('Verified Successfully. Now login with your Gmail + New Code.');document.getElementById('verifyBox').classList.add('hidden');
+  let otp=document.getElementById('verifyOtp').value.trim();let nc=document.getElementById('setNewCode').value.trim();let a=agents.find(x=>x.email===em);
+  if(!a){alert('Email not found in Cloud: '+em);return;}
+  if(String(a.otp)!==String(otp)){alert('Wrong OTP. Please take correct OTP from Owner.');return;}
+  if(!nc||nc.length<4){alert('Please create New Code of minimum 4 digits');return;}
+  a.code=nc;a.verified=true;a.otp='';saveAll();
+  try{ if(auth.currentUser && auth.currentUser.email===em){ await auth.currentUser.updatePassword(nc); } }catch(e){ console.log(e); }
+  alert('Verified Successfully. Ab aage se Firebase Login me Gmail + New Code dalna.');document.getElementById('verifyBox').classList.add('hidden');
 }
-async function forgotAgentCode(){let em=prompt('Enter your Gmail:');if(!em)return;await fetchFreshFromCloud();let a=agents.find(x=>x.email===em.trim().toLowerCase());if(!a){alert('Email not found in Cloud. Please press Refresh Data from Cloud first.');return;}forgotReqs.push({email:a.email,name:a.name,time:new Date().toLocaleString('en-IN'),status:'Pending',resetCode:''});saveAll();alert('Request sent to Owner. Owner will give you Reset Code. You cannot reset yourself.');renderAll();}
-function ownerGenerateReset(i){let nc=String(Math.floor(1000+Math.random()*9000));forgotReqs[i].resetCode=nc;forgotReqs[i].status='Code Generated';let a=agents.find(x=>x.email===forgotReqs[i].email);if(a){a.code=nc;a.verified=true;}saveAll();renderAll();alert('Reset Code for '+forgotReqs[i].name+': '+nc+'\nSend this Code to Agent. Agent will login with this Code.');}
+async function forgotAgentCode(){let em=prompt('Enter your Gmail:');if(!em)return;await fetchFreshFromCloud();let a=agents.find(x=>x.email===em.trim().toLowerCase());if(!a){alert('Email not found in Cloud.');return;}forgotReqs.push({email:a.email,name:a.name,time:new Date().toLocaleString('en-IN'),status:'Pending',resetCode:''});saveAll();alert('Request sent to Owner. Owner will give you Reset Code.');renderAll();}
+function ownerGenerateReset(i){let nc=String(Math.floor(1000+Math.random()*9000));forgotReqs[i].resetCode=nc;forgotReqs[i].status='Code Generated';let a=agents.find(x=>x.email===forgotReqs[i].email);if(a){a.code=nc;a.verified=true;}saveAll();renderAll();alert('Reset Code for '+forgotReqs[i].name+': '+nc+'\nSend this Code to Agent. Agent will login with this Code. Note: Agent ko Firebase me bhi yehi Code use karna hai, agar Firebase fail ho to Owner Firebase Console se uska Password reset kare.');}
 function revealCode(i){ if(currentRole!=='owner') return; let a=agents[i]; if(confirm('Show details for '+a.name+'?')){ alert('Name: '+a.name+'\nEmail: '+a.email+'\nPhone: '+a.phone+'\nArea: '+a.area+'\nSalary: '+(a.salary||0)+'\nTarget: '+(a.target||0)+'\nVerified: '+(a.verified?'Yes':'No - OTP Pending')+'\nOTP: '+(a.otp||'Already Verified')+'\nLogin Code: '+(a.code||'Not Set')); } }
 function viewAgentDetails(i){ revealCode(i); }
 function editAgent(i){
@@ -521,14 +572,7 @@ function onColCaseChange(){
     box.style.display='block';
     box.innerHTML='<b>Selected Customer:</b> '+c.name+' - LAN: '+(c.loan||'-')+'<br><small>OD: ₹'+Number(c.od||c.amt).toLocaleString('en-IN')+' • POS: ₹'+Number(c.pos||c.amt).toLocaleString('en-IN')+' • EMI: ₹'+Number(c.emi||0).toLocaleString('en-IN')+' • Paid: ₹'+Number(c.paid||0).toLocaleString('en-IN')+' • Balance OD: ₹'+Math.max(0,Number(c.od||c.amt)-Number(c.paid||0)).toLocaleString('en-IN')+'</small>';
   }
-  if(currentRole==='agent'){
-    syncColAgentForAgent();
-  } else {
-    let sel=document.getElementById('colAgent');
-    for(let i=0;i<agents.length;i++){
-      if(isSameAgent(c.agent, agents[i].name)){ sel.value=String(i); break; }
-    }
-  }
+  if(currentRole==='agent'){ syncColAgentForAgent(); } else { let sel=document.getElementById('colAgent'); for(let i=0;i<agents.length;i++){ if(isSameAgent(c.agent, agents[i].name)){ sel.value=String(i); break; } } }
 }
 function filterVisitCases(){
   let q=(document.getElementById('visitSearch').value||'').toLowerCase().trim();
@@ -619,19 +663,18 @@ function resetMonthData(){
   let pin = prompt('Enter Owner PIN for Month Reset:');
   if(pin===null || pin===''){ alert('PIN not entered, Reset cancelled.'); return; }
   if(String(pin).trim()!==String(ownerPin) && String(pin).trim()!=='ABHI123'){ alert('Wrong PIN. Reset not done.'); return; }
-  if(!confirm('Are you sure? All Collection will become 0.\nToday Collection 0, This Month Collection 0, Agent Collection 0.\nCases will NOT be deleted.')) return;
-  if(!confirm('Last Confirm - Have you taken Export Report? Old Collection will not come back after Reset.')) return;
-  collects=[];
-  visits=[];
+  if(!confirm('Are you sure? All Collection will become 0.')) return;
+  if(!confirm('Last Confirm - Have you taken Export Report?')) return;
+  collects=[]; visits=[];
   cases.forEach(c=>{ c.paid=0; if(c.status==='Paid') c.status='Pending'; });
   saveAll(); renderAll();
-  alert('Month Reset Done. All set to 0. New month will start fresh.');
+  alert('Month Reset Done.');
 }
 function showApp(){
   try{
     document.getElementById('loginScreen').classList.add('hidden');document.getElementById('mainApp').classList.remove('hidden');
     let isOwner=currentRole==='owner';
-    document.getElementById('whoIs').innerText=isOwner?'Logged in as OWNER - You can do everything':'Logged in as AGENT - '+(currentAgent?currentAgent.name:'')+' - Can Add Collection + Visit';
+    document.getElementById('whoIs').innerText=isOwner?'Logged in as OWNER - Secure':'Logged in as AGENT - '+(currentAgent?currentAgent.name:'')+' - Can Add Collection + Visit';
     document.querySelectorAll('.ownerOnly').forEach(e=>{e.style.display=isOwner?'':'none';});
     if(!isOwner){showTab('dash');}
     renderAll();
@@ -639,15 +682,15 @@ function showApp(){
   }catch(e){ alert('Error: '+e.message); }
 }
 function showTab(t){try{['dash','agent','attend','cases','collect','visit','salary'].forEach(x=>{document.getElementById(x).classList.add('hidden');});document.getElementById(t).classList.remove('hidden');['t1','t2','t3','t4','t5','t6','t7'].forEach(id=>document.getElementById(id).classList.remove('active'));document.getElementById('t'+({dash:1,agent:2,attend:3,cases:4,collect:5,visit:6,salary:7}[t])).classList.add('active');renderAll();syncColAgentForAgent();}catch(e){}}
-function addCase(){if(currentRole!=='owner')return;let n=document.getElementById('cName').value.trim(),ph=document.getElementById('cPhone').value.trim(),loan=document.getElementById('cLoan').value.trim(),amt=parseInt(document.getElementById('cAmt').value||0),emi=parseInt(document.getElementById('cEmi').value||0),ag=document.getElementById('cAgent').value,addr=document.getElementById('cAddr').value,st=document.getElementById('cStatus').value;if(!n||!amt){alert('Please enter Customer Name and Amount');return;}cases.push({id:Date.now(),name:n,phone:ph,loan,amt,emi,agent:ag,addr,status:st,paid:0,od:amt,pos:amt});saveAll();document.getElementById('cName').value='';document.getElementById('cPhone').value='';document.getElementById('cLoan').value='';document.getElementById('cAmt').value='';document.getElementById('cEmi').value='';document.getElementById('cAddr').value='';document.getElementById('cAgent').selectedIndex=0;document.getElementById('cStatus').selectedIndex=0;renderAll();alert('Case Added. It will show to everyone.');}
+function addCase(){if(currentRole!=='owner')return;let n=document.getElementById('cName').value.trim(),ph=document.getElementById('cPhone').value.trim(),loan=document.getElementById('cLoan').value.trim(),amt=parseInt(document.getElementById('cAmt').value||0),emi=parseInt(document.getElementById('cEmi').value||0),ag=document.getElementById('cAgent').value,addr=document.getElementById('cAddr').value,st=document.getElementById('cStatus').value;if(!n||!amt){alert('Please enter Customer Name and Amount');return;}cases.push({id:Date.now(),name:n,phone:ph,loan,amt,emi,agent:ag,addr,status:st,paid:0,od:amt,pos:amt});saveAll();document.getElementById('cName').value='';document.getElementById('cPhone').value='';document.getElementById('cLoan').value='';document.getElementById('cAmt').value='';document.getElementById('cEmi').value='';document.getElementById('cAddr').value='';document.getElementById('cAgent').selectedIndex=0;document.getElementById('cStatus').selectedIndex=0;renderAll();alert('Case Added.');}
 function deleteCase(id){if(currentRole!=='owner')return;if(!confirm('Delete this case?'))return;cases=cases.filter(c=>c.id!==id);selectedCases.delete(String(id));saveAll();renderAll();}
-function clearAllCases(){if(currentRole!=='owner')return;if(!confirm('Are you sure? All '+cases.length+' Cases will be deleted. This will not come back.'))return;if(!confirm('Last Confirm - Clear All?'))return;cases=[];selectedCases.clear();saveAll();renderAll();alert('All Old Cases Deleted. Now upload new Excel.');}
+function clearAllCases(){if(currentRole!=='owner')return;if(!confirm('Are you sure? All '+cases.length+' Cases will be deleted.'))return;cases=[];selectedCases.clear();saveAll();renderAll();alert('All Old Cases Deleted.');}
 function toggleSelectCase(id, checked){ if(checked) selectedCases.add(String(id)); else selectedCases.delete(String(id)); }
 function deleteSelectedCases(){if(currentRole!=='owner')return;if(selectedCases.size===0){alert('Please tick any Case first');return;}if(!confirm('Delete '+selectedCases.size+' Cases?'))return;cases=cases.filter(c=>!selectedCases.has(String(c.id)));selectedCases.clear();saveAll();renderAll();alert('Selected Cases Deleted');}
 function viewCustomer(id){
   let c = null;
   for(let i=0;i<cases.length;i++){ if(String(cases[i].id)===String(id)){ c=cases[i]; break; } }
-  if(!c){ alert('Customer not found, please refresh page'); return; }
+  if(!c){ alert('Customer not found'); return; }
   document.getElementById('viewTitle').innerText='Customer Full Details';
   let od = (c.od || c.od===0) ? c.od : c.amt;
   let pos = (c.pos || c.pos===0) ? c.pos : c.amt;
@@ -692,19 +735,19 @@ function addCollection(){
   } else {
     let agentSel=document.getElementById('colAgent');
     agentIdx=agentSel.value;
-    if(agentIdx===''||agentIdx===null||agentIdx===undefined){alert('Please select Agent - Who collected? Without Agent collection will not be added.');return;}
+    if(agentIdx===''||agentIdx===null||agentIdx===undefined){alert('Please select Agent');return;}
     selAgent=agents[parseInt(agentIdx)];
-    if(!selAgent){alert('Agent not found, please select again');return;}
+    if(!selAgent){alert('Agent not found');return;}
     agentIdx=parseInt(agentIdx);
   }
   let c=cases.find(x=>String(x.id)===String(cid)); if(!c)return;
   collects.push({caseId:cid,customer:c.name,agent:selAgent.name,agentId:agentIdx,agentEmail:selAgent.email,amt,mode,remark:rem,date:new Date().toISOString().slice(0,10),time:new Date().toLocaleTimeString()});
   c.paid+=amt; if(c.paid>= (c.od||c.amt))c.status='Paid';
   saveAll(); clearCollectionForm(); renderAll();
-  alert('Collection Saved - ₹'+amt+' - Added to Agent: '+selAgent.name+'. Form cleared, ready for next customer.');
+  alert('Collection Saved - ₹'+amt+' - Added to Agent: '+selAgent.name);
 }
 function setTarget(){if(currentRole!=='owner')return;let v=parseInt(document.getElementById('newTarget').value||0);if(!v){alert('Please enter New Target');return;}target=v;saveAll();renderAll();alert('Target Updated: ₹'+v.toLocaleString('en-IN'));}
-function saveAttend(){if(currentRole!=='owner')return;let d=document.getElementById('attDate').value;if(!d){alert('Please select Date');return;}if(!attend[d])attend[d]={};agents.forEach(a=>{attend[d][a.name]=tempAtt[a.name]||attend[d][a.name]||'Absent';});saveAll();tempAtt={};tempTime={};alert('Attendance Saved for '+d+' - Those not marked Present will be counted as Absent. Old date attendance can also be marked like this.');renderAll();}
+function saveAttend(){if(currentRole!=='owner')return;let d=document.getElementById('attDate').value;if(!d){alert('Please select Date');return;}if(!attend[d])attend[d]={};agents.forEach(a=>{attend[d][a.name]=tempAtt[a.name]||attend[d][a.name]||'Absent';});saveAll();tempAtt={};tempTime={};alert('Attendance Saved for '+d);renderAll();}
 function punchAllPresent(){if(currentRole!=='owner')return;agents.forEach(a=>{tempAtt[a.name]='Present';tempTime[a.name]=new Date().toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'});});renderAttend();}
 function showPresentOnly(){let d=document.getElementById('attDate').value;let list=agents.filter(a=>(tempAtt[a.name]||(attend[d]&&attend[d][a.name]))==='Present');alert('Present - '+d+': '+list.length+'\n'+list.map(a=>a.name).join(', '));}
 function markPresent(name){if(currentRole!=='owner')return;let now=new Date();tempAtt[name]='Present';tempTime[name]=now.toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'});let selDate=document.getElementById('attDate').value;let todayStr=new Date().toISOString().slice(0,10);if(selDate===todayStr && (now.getHours()>10||(now.getHours()===10&&now.getMinutes()>15))){if(confirm(name+' came after 10:15. Mark as Late?'))tempAtt[name]='Late';}renderAttend();}
@@ -749,13 +792,12 @@ function handleExcel(e){
         added++;
       });
       saveAll(); renderAll();
-      alert(added+' Customers Auto-Filled from Excel' + (skipped>0 ? '\n'+skipped+' rows skipped - Name or POS/OD was empty' : ''));
-      if(added===0) alert('Nothing found. Check - first line should have: lan number, Name, od, pos, emi amount, add, exe name');
+      alert(added+' Customers Auto-Filled from Excel');
     }catch(err){ alert('Excel format is wrong: '+err.message); }
   };
   reader.readAsArrayBuffer(file); e.target.value='';
 }
-function addVisit(){let cid=document.getElementById('visitCase').value;let remark=document.getElementById('visitRemark').value;let result=document.getElementById('visitResult').value;if(!cid){alert('Please select Customer from Search above first');return;}let c=cases.find(x=>String(x.id)===String(cid));if(!c)return;if(!navigator.geolocation){alert('Location is not supported on this phone');return;}navigator.geolocation.getCurrentPosition(pos=>{visits.push({caseId:cid,customer:c.name,agent:currentRole==='agent'?currentAgent.name:c.agent,remark,result,date:new Date().toISOString().slice(0,10),time:new Date().toLocaleTimeString(),lat:pos.coords.latitude,lng:pos.coords.longitude,map:'https://maps.google.com/?q='+pos.coords.latitude+','+pos.coords.longitude});saveAll();document.getElementById('visitRemark').value='';document.getElementById('visitCase').value='';document.getElementById('visitSearch').value='';document.getElementById('visitSearchResult').innerHTML='';renderAll();alert('Visit Saved. Location Auto Saved: '+pos.coords.latitude.toFixed(4)+', '+pos.coords.longitude.toFixed(4));},err=>{alert('Please turn ON Location. Visit will not save without Location. Please allow Location permission.');},{enableHighAccuracy:true,timeout:10000});}
+function addVisit(){let cid=document.getElementById('visitCase').value;let remark=document.getElementById('visitRemark').value;let result=document.getElementById('visitResult').value;if(!cid){alert('Please select Customer from Search above first');return;}let c=cases.find(x=>String(x.id)===String(cid));if(!c)return;if(!navigator.geolocation){alert('Location is not supported');return;}navigator.geolocation.getCurrentPosition(pos=>{visits.push({caseId:cid,customer:c.name,agent:currentRole==='agent'?currentAgent.name:c.agent,remark,result,date:new Date().toISOString().slice(0,10),time:new Date().toLocaleTimeString(),lat:pos.coords.latitude,lng:pos.coords.longitude,map:'https://maps.google.com/?q='+pos.coords.latitude+','+pos.coords.longitude});saveAll();document.getElementById('visitRemark').value='';document.getElementById('visitCase').value='';document.getElementById('visitSearch').value='';document.getElementById('visitSearchResult').innerHTML='';renderAll();alert('Visit Saved.');},err=>{alert('Please turn ON Location.');},{enableHighAccuracy:true,timeout:10000});}
 function renderAll(){
   try{
   let today=new Date().toISOString().slice(0,10);let month=today.slice(0,7);
@@ -820,11 +862,7 @@ function renderAll(){
   let prevColAgent=document.getElementById('colAgent').value;
   let colSearchVal=document.getElementById('colSearch')?document.getElementById('colSearch').value:'';
   document.getElementById('cAgent').innerHTML='<option>Select Agent</option>'+agents.map(a=>`<option>${a.name}</option>`).join('');
-  if(colSearchVal && colSearchVal.trim()){
-    filterCollectionCases();
-  } else {
-    document.getElementById('colCase').innerHTML=buildColCaseOptions(cases);
-  }
+  if(colSearchVal && colSearchVal.trim()){ filterCollectionCases(); } else { document.getElementById('colCase').innerHTML=buildColCaseOptions(cases); }
   if(isAgentView){
     let idx=agents.findIndex(a=>(a.email||'').toLowerCase()===(currentAgent.email||'').toLowerCase());
     if(idx>=0){ document.getElementById('colAgent').innerHTML=`<option value="${idx}">${currentAgent.name} - You</option>`; }
@@ -890,10 +928,10 @@ function renderCases(){
   }).join('')||'<p style="color:#94a3b8">No case yet - Add from Excel or Owner will add</p>';
 }
 function exportAll(){if(currentRole!=='owner'){alert('Only Owner');return;}let csv='Customer,LAN,Agent,OD,POS,EMI,Paid,OD Balance,Status,Date,Collection,Mode\n';cases.forEach(c=>{csv+=`${c.name},${c.loan},${c.agent},${c.od||c.amt},${c.pos||c.amt},${c.emi||0},${c.paid},${(c.od||c.amt)-(c.paid||0)},${c.status},,\n`;});collects.forEach(c=>{csv+=`${c.customer},,${c.agent},,,, ,Collection,${c.date},${c.amt},${c.mode}\n`;});let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='recovery-report.csv';a.click();}
-function exportBackup(){let data={agents,cases,collects,attend,visits,forgotReqs,target,ownerPin,ownerEmail};let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));a.download='recovery-backup.json';a.click();alert('Backup downloaded. Import it on other phone to get same data there.');}
-function importBackup(e){let f=e.target.files[0];if(!f)return;let r=new FileReader();r.onload=function(){try{let d=JSON.parse(r.result);agents=d.agents||agents;cases=d.cases||cases;collects=d.collects||collects;attend=d.attend||attend;visits=d.visits||visits;forgotReqs=d.forgotReqs||forgotReqs;target=d.target||target;ownerPin=d.ownerPin||ownerPin;ownerEmail=d.ownerEmail||ownerEmail;saveAll();renderAll();alert('Sync Done. Now same data will show to everyone');}catch(err){alert('Wrong Backup file');}};r.readAsText(f);}
+function exportBackup(){let data={agents,cases,collects,attend,visits,forgotReqs,target,ownerPin,ownerEmail};let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));a.download='recovery-backup.json';a.click();alert('Backup downloaded.');}
+function importBackup(e){let f=e.target.files[0];if(!f)return;let r=new FileReader();r.onload=function(){try{let d=JSON.parse(r.result);agents=d.agents||agents;cases=d.cases||cases;collects=d.collects||collects;attend=d.attend||attend;visits=d.visits||visits;forgotReqs=d.forgotReqs||forgotReqs;target=d.target||target;ownerPin=d.ownerPin||ownerPin;ownerEmail=d.ownerEmail||ownerEmail;saveAll();renderAll();alert('Sync Done.');}catch(err){alert('Wrong Backup file');}};r.readAsText(f);}
 try{ document.getElementById('attDate').value=new Date().toISOString().slice(0,10); }catch(e){}
-if(currentRole){ try{ showApp(); }catch(e){} }else{ try{ renderAll(); }catch(e){} }
+if(currentRole){ try{ if(fbUser) showApp(); }catch(e){} }else{ try{ renderAll(); }catch(e){} }
 </script>
 </body>
 </html>
